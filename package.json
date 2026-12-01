@@ -3040,10 +3040,10 @@
             "url-parse": "$url-parse"
         },
         "@jupyterlab/services": {
-            "ws": "7.5.11"
+            "ws": "7.5.14"
         },
         "@jupyterlab/filebrowser": {
-            "ws": "8.21.0"
+            "ws": "8.23.0"
         },
         "d3-color": "3.1.0",
         "flatted": "3.4.4",

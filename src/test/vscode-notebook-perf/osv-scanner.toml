@@ -8,6 +8,11 @@ ignoreUntil = 2026-12-06
 reason = "CVE-2026-118773 (glob): dev-only fixture tooling (mocha, @vscode/test-cli, test-exclude); no signal passed; none of them admits 14.x. See the root .nsprc."
 
 [[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2026-12-15
+reason = "CVE-2026-140006 (minimatch): escape() leaves a leading ! or # live; dev-only fixture tooling never calls escape(); fix only in 11.0.8+. See the root .nsprc."
+
+[[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2026-12-06
 reason = "CVE-2026-118764 (minimatch): crafted-pattern DoS; dev-only fixture tooling fed repo patterns; fix only in 11.x. See the root .nsprc."

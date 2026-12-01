@@ -43,7 +43,7 @@
   "main": "./out/extension.js",
   "name": "vscode-notebook-perf",
   "overrides": {
-    "mocha": {
+    "mocha@11": {
       "diff": "5.2.2"
     },
     "serialize-javascript@<7.1.3": "7.1.3"

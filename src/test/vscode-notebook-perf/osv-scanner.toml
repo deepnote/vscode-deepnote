@@ -11,3 +11,8 @@ reason = "CVE-2026-118773 (glob): dev-only fixture tooling (mocha, @vscode/test-
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2026-12-06
 reason = "CVE-2026-118764 (minimatch): crafted-pattern DoS; dev-only fixture tooling fed repo patterns; fix only in 11.x. See the root .nsprc."
+
+[[IgnoredVulns]]
+id = "GHSA-qxr8-q827-836c"
+ignoreUntil = 2026-12-15
+reason = "CVE-2026-137196 (glob): dev-only fixture tooling (mocha, @vscode/test-cli, test-exclude); no 13.x fix; no ignore patterns from outside the repo. See the root .nsprc."

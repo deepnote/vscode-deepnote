@@ -3050,6 +3050,9 @@
         "vega-embed": "^7.1.0",
         "@mermaid-js/layout-elk": "npm:empty-pkg@1.0.0",
         "tar": "8.0.2",
+        "sqlite3": {
+            "node-gyp": "npm:empty-pkg@1.0.0"
+        },
         "mocha": {
             "diff": "5.2.2"
         },

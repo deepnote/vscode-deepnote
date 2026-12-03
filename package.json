@@ -3040,16 +3040,19 @@
             "url-parse": "$url-parse"
         },
         "@jupyterlab/services": {
-            "ws": "7.5.11"
+            "ws": "7.5.14"
         },
         "@jupyterlab/filebrowser": {
-            "ws": "8.21.0"
+            "ws": "8.23.0"
         },
         "d3-color": "3.1.0",
         "flatted": "3.4.4",
         "vega-embed": "^7.1.0",
         "@mermaid-js/layout-elk": "npm:empty-pkg@1.0.0",
-        "tar": "7.5.21",
+        "tar": "8.0.2",
+        "sqlite3": {
+            "node-gyp": "npm:empty-pkg@1.0.0"
+        },
         "mocha": {
             "diff": "5.2.2"
         },

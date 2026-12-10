@@ -1,5 +1,6 @@
 import { ChildProcess, spawn } from 'child_process';
 import * as crypto from 'crypto';
+import { once } from 'events';
 import * as fs from 'fs';
 import * as net from 'net';
 import * as os from 'os';
@@ -102,6 +103,8 @@ export async function startLocalJupyterServer(): Promise<LocalJupyterServer> {
     };
 
     try {
+        // Rejects with the spawn error (ENOENT for a missing venv) instead of leaving it unhandled.
+        await once(child, 'spawn');
         await waitForServer(url, token, child);
     } catch (error) {
         await dispose();

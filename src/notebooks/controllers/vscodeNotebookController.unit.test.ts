@@ -31,6 +31,7 @@ import {
 import { KernelError } from '../../kernels/errors/kernelError';
 import { LastCellExecutionTracker } from '../../kernels/execution/lastCellExecutionTracker';
 import { anything, deepEqual, instance, mock, verify, when } from 'ts-mockito';
+import { IDeepnoteKernelAutoSelector } from '../../kernels/deepnote/types';
 import { ITelemetryService } from '../../platform/analytics/types';
 import { IEncryptedStorage } from '../../platform/common/application/types';
 import {
@@ -855,6 +856,65 @@ suite(`Notebook Controller`, function () {
 
             // Assert
             assert.isDefined(result);
+        });
+
+        suite('Deepnote environment gate', () => {
+            let autoSelector: IDeepnoteKernelAutoSelector;
+
+            function createControllerForGate(): IVSCodeNotebookController {
+                return VSCodeNotebookController.create(
+                    instance(kernelConnection),
+                    'test-id',
+                    'deepnote',
+                    instance(kernelProvider),
+                    instance(context),
+                    disposables,
+                    instance(languageService),
+                    instance(configService),
+                    instance(extensionChecker),
+                    instance(serviceContainer),
+                    instance(displayDataProvider),
+                    instance(jupyterVariablesProvider)
+                );
+            }
+
+            setup(() => {
+                when(mockedVSCodeNamespaces.workspace.isTrusted).thenReturn(true);
+                const selector = mock<IDeepnoteKernelAutoSelector>();
+                when(selector.ensureEnvironmentConfiguredBeforeExecution(anything(), anything())).thenResolve(true);
+                autoSelector = instance(selector);
+                when(serviceContainer.tryGet<IDeepnoteKernelAutoSelector>(IDeepnoteKernelAutoSelector)).thenReturn(
+                    autoSelector
+                );
+            });
+
+            test('a cell run on a remote Jupyter connection does not set up the Deepnote kernel', async () => {
+                when(kernelConnection.kind).thenReturn('startUsingRemoteKernelSpec');
+                const cell = { index: 0, kind: NotebookCellKind.Code, document: { getText: () => '' } } as never;
+                const notebook = {
+                    notebookType: 'deepnote',
+                    uri: Uri.file('/ws/remote.deepnote'),
+                    getCells: () => [cell]
+                } as never as NotebookDocument;
+
+                await (createControllerForGate() as any).handleExecution([cell], notebook).catch(() => undefined);
+
+                verify(serviceContainer.tryGet<IDeepnoteKernelAutoSelector>(IDeepnoteKernelAutoSelector)).never();
+            });
+
+            test('a cell run on the Deepnote connection sets up the Deepnote kernel first', async () => {
+                when(kernelConnection.kind).thenReturn('startUsingDeepnoteKernel');
+                const cell = { index: 0, kind: NotebookCellKind.Code, document: { getText: () => '' } } as never;
+                const notebook = {
+                    notebookType: 'deepnote',
+                    uri: Uri.file('/ws/local.deepnote'),
+                    getCells: () => [cell]
+                } as never as NotebookDocument;
+
+                await (createControllerForGate() as any).handleExecution([cell], notebook).catch(() => undefined);
+
+                verify(serviceContainer.tryGet<IDeepnoteKernelAutoSelector>(IDeepnoteKernelAutoSelector)).once();
+            });
         });
 
         suite('execute_notebook telemetry', () => {

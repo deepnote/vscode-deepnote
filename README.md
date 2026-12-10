@@ -74,6 +74,10 @@ Open the Command Palette (`Cmd+Shift+P` or `Ctrl+Shift+P`) and type `Deepnote` t
 | `Notebook: Change Cell Language`                   | Change the language of the cell currently in focus                      |
 | `Deepnote: Enable Snapshots`                       | Enable snapshot mode for the current workspace                          |
 
+### Running a notebook on an existing Jupyter server
+
+A `.deepnote` notebook runs on the local Deepnote kernel by default. To run it elsewhere, open the kernel picker (`Notebook: Select Notebook Kernel`), choose **Existing Jupyter Server…**, enter the server URL and token, and pick a kernel on that server. Python cells run there as on any Jupyter server. Deepnote-specific blocks (SQL, inputs, integrations) need `deepnote-toolkit` installed on that server; without it, only Python cells work. The choice lasts for the current session; reopening the notebook selects the local Deepnote kernel again.
+
 ### Syncing with Deepnote Cloud
 
 To start, run `Deepnote: Sync a New Folder with Deepnote Cloud…` from the Command Palette or from the `…` menu of the Deepnote explorer, and choose a folder.

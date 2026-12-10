@@ -21,6 +21,7 @@ import {
     IRemoteKernelFinder,
     IJupyterServerProviderRegistry
 } from '../../../kernels/jupyter/types';
+import { DEEPNOTE_NOTEBOOK_TYPE } from '../../../kernels/deepnote/types';
 import { IKernelFinder, KernelConnectionMetadata, RemoteKernelConnectionMetadata } from '../../../kernels/types';
 import {
     CodespaceExtensionId,
@@ -100,7 +101,11 @@ export class RemoteNotebookKernelSourceSelector implements IRemoteNotebookKernel
         provider: JupyterServerCollection
     ): Promise<RemoteKernelConnectionMetadata | undefined> {
         // Reject if it's not our type
-        if (notebook.notebookType !== JupyterNotebookView && notebook.notebookType !== InteractiveWindowView) {
+        if (
+            notebook.notebookType !== JupyterNotebookView &&
+            notebook.notebookType !== InteractiveWindowView &&
+            notebook.notebookType !== DEEPNOTE_NOTEBOOK_TYPE
+        ) {
             return;
         }
         this.localDisposables.forEach((d) => d.dispose());
@@ -457,7 +462,7 @@ export class RemoteNotebookKernelSourceSelector implements IRemoteNotebookKernel
                     return;
                 }
                 case KernelFinderEntityQuickPickType.UriProviderQuickPick: {
-                    const taskNb = notebooks.createNotebookControllerDetectionTask(JupyterNotebookView);
+                    const taskNb = notebooks.createNotebookControllerDetectionTask(state.notebook.notebookType);
                     try {
                         if (lazyQuickPick) {
                             lazyQuickPick.busy = true;

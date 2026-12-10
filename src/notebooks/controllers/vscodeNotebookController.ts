@@ -132,7 +132,8 @@ export class VSCodeNotebookController implements Disposable, IVSCodeNotebookCont
     }
 
     get viewType() {
-        return this._viewType as typeof InteractiveWindowView | typeof JupyterNotebookView;
+        return this._viewType as
+            typeof InteractiveWindowView | typeof JupyterNotebookView | typeof DEEPNOTE_NOTEBOOK_TYPE;
     }
 
     get onNotebookControllerSelectionChanged() {
@@ -446,8 +447,12 @@ export class VSCodeNotebookController implements Disposable, IVSCodeNotebookCont
 
         // For Deepnote notebooks, ensure environment is configured before execution
         if (notebook.notebookType === DEEPNOTE_NOTEBOOK_TYPE) {
+            // Only the local Deepnote kernel is set up here. Running on a remote Jupyter server must not
+            // start the local server and re-select the Deepnote controller.
             const kernelAutoSelector =
-                this.serviceContainer.tryGet<IDeepnoteKernelAutoSelector>(IDeepnoteKernelAutoSelector);
+                this.kernelConnection.kind === 'startUsingDeepnoteKernel'
+                    ? this.serviceContainer.tryGet<IDeepnoteKernelAutoSelector>(IDeepnoteKernelAutoSelector)
+                    : undefined;
 
             if (kernelAutoSelector) {
                 const cts = new CancellationTokenSource();
@@ -529,6 +534,16 @@ export class VSCodeNotebookController implements Disposable, IVSCodeNotebookCont
         }
         // We're only interested in our Notebooks.
         if (!isJupyterNotebook(event.notebook) && event.notebook.notebookType !== InteractiveWindowView) {
+            // Deepnote notebooks can also run on a user-entered Jupyter server. Announce that selection so the
+            // Deepnote kernel auto-selector stops re-selecting its own controller; nothing else is set up here.
+            if (event.notebook.notebookType === DEEPNOTE_NOTEBOOK_TYPE) {
+                this._onNotebookControllerSelectionChanged.fire({
+                    controller: this,
+                    notebook: event.notebook,
+                    selected: event.selected
+                });
+            }
+
             return;
         }
         if (!workspace.isTrusted) {

@@ -23,6 +23,7 @@ import { sendKernelListTelemetry } from '../telemetry/kernelTelemetry';
 import { PythonEnvironmentFilter } from '../../platform/interpreter/filter/filterService';
 import {
     IConnectionDisplayDataProvider,
+    DeepnoteRemoteControllerIdSuffix,
     IControllerRegistration,
     InteractiveControllerIdSuffix,
     IVSCodeNotebookController,
@@ -382,7 +383,11 @@ export class ControllerRegistration implements IControllerRegistration, IExtensi
         viewType: typeof JupyterNotebookView | typeof InteractiveWindowView | 'deepnote'
     ) {
         if (viewType === 'deepnote') {
-            return metadata.id;
+            // A remote Jupyter kernel picked for a Deepnote notebook must not share the id of the same kernel's
+            // notebook or interactive controller, since the registry is keyed by id.
+            return metadata.kind === 'startUsingDeepnoteKernel'
+                ? metadata.id
+                : `${metadata.id}${DeepnoteRemoteControllerIdSuffix}`;
         }
         return viewType === JupyterNotebookView ? metadata.id : `${metadata.id}${InteractiveControllerIdSuffix}`;
     }

@@ -96,8 +96,8 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
     // Track interpreter ID for each notebook
     private readonly notebookInterpreterIds = new Map<string, string>();
     // Notebooks where the user picked a controller that is not the Deepnote one (e.g. an existing Jupyter
-    // server). Until they pick the Deepnote controller again, it is not forced back. In-memory only: a
-    // freshly opened notebook is auto-selected again.
+    // server). Until they pick the Deepnote controller again, it is not forced back. VS Code re-binds a
+    // reopened notebook to its last controller while that controller is registered, which sets this again.
     private readonly notebooksWithRemoteKernelSelected = new Set<string>();
     // The install prompt is modal, and several notebooks can open at once.
     private promptedToInstallPython = false;

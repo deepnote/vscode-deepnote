@@ -3,10 +3,11 @@
  *
  * It exercises the flow a user follows to run a `.deepnote` notebook on a server they already run:
  *   1. start a real Jupyter server on 127.0.0.1 with a random port and a token (the "existing server")
- *   2. open a one-cell `.deepnote` notebook whose cell prints a marker string
- *   3. run the command from the Command Palette, type the server URL with `?token=`, accept the default
- *      display name, and pick the first kernel the server lists
- *   4. "Run All" and assert the marker is rendered, i.e. the cell executed on the remote kernel
+ *   2. open a one-cell `.deepnote` notebook whose cell prints an environment value
+ *   3. run the command from the Command Palette, type the server URL with `?token=` into the input it
+ *      opens, accept the default display name, and pick the first kernel the server lists
+ *   4. "Run All" and assert the output shows a value that exists only in that server's environment,
+ *      i.e. the cell executed on the server's kernel and not on a local one
  *
  * The URL is typed into the real quick input rather than passed as a command argument, because the
  * command has no URL parameter and the user-facing path is the input box.
@@ -22,7 +23,9 @@ import { EditorView, InputBox, VSBrowser, Workbench } from 'vscode-extension-tes
 import {
     FIRST_RUN_OUTPUT_TIMEOUT,
     KERNEL_CONNECT_TIMEOUT,
+    OUTPUT_POLL_INTERVAL,
     QUICK_PICK_TIMEOUT,
+    REMOTE_MARKER_ENV,
     SUITE_TIMEOUT,
     WORKBENCH_TIMEOUT,
     copyFixtureToTempDir,
@@ -35,12 +38,52 @@ import {
 
 const NOTEBOOK_FILE_NAME = 'hello-world.deepnote';
 const LOCAL_CELL = 'print("hello world")';
-const REMOTE_CELL = 'print("hello from remote")';
-const EXPECTED_OUTPUT = 'hello from remote';
+// Prints the marker only the test's server has in its environment; a local kernel prints "ran on local".
+const REMOTE_CELL = `print("ran on", __import__("os").environ.get("${REMOTE_MARKER_ENV}", "local"))`;
 
 // Command and quick input labels as shown in the UI (see package.nls.json and localize.ts).
 const COMMAND_LABEL = 'Deepnote: Connect to Existing Jupyter Server…';
-const ENTER_URL_LABEL = 'Enter the URL of the running Jupyter Server...';
+const URL_INPUT_TITLE = 'Enter the URL of the running Jupyter Server';
+const NAME_INPUT_TITLE = 'Change Server Display Name (Leave Blank To Use URL)';
+
+/** Waits for the quick input whose title is `title`. Each step of the flow reuses the same widget. */
+async function waitForInput(title: string, timeout: number): Promise<InputBox> {
+    return VSBrowser.instance.driver.wait(
+        async () => {
+            try {
+                const input = await InputBox.create(OUTPUT_POLL_INTERVAL);
+
+                return (await input.getTitle()) === title ? input : undefined;
+            } catch {
+                return undefined;
+            }
+        },
+        timeout,
+        `quick input "${title}" did not appear`
+    ) as Promise<InputBox>;
+}
+
+/** Waits for the quick input that lists the server's kernels: the first one after the name step with items. */
+async function waitForKernelPicker(timeout: number): Promise<InputBox> {
+    return VSBrowser.instance.driver.wait(
+        async () => {
+            try {
+                const input = await InputBox.create(OUTPUT_POLL_INTERVAL);
+                const title = await input.getTitle();
+
+                if (title === URL_INPUT_TITLE || title === NAME_INPUT_TITLE) {
+                    return undefined;
+                }
+
+                return (await input.getQuickPicks()).length > 0 ? input : undefined;
+            } catch {
+                return undefined;
+            }
+        },
+        timeout,
+        'the kernel picker did not appear'
+    ) as Promise<InputBox>;
+}
 
 describe('Deepnote E2E — connect a notebook to an existing Jupyter server', function () {
     this.timeout(SUITE_TIMEOUT);
@@ -51,7 +94,7 @@ describe('Deepnote E2E — connect a notebook to an existing Jupyter server', fu
     before(async function () {
         server = await startLocalJupyterServer();
 
-        // The cell is rewritten in the throwaway copy so the marker is unique to the remote run.
+        // The cell is rewritten in the throwaway copy so its output depends on where it runs.
         const { cleanup, filePath, tempDir } = copyFixtureToTempDir(NOTEBOOK_FILE_NAME);
         cleanupTempDir = cleanup;
         fs.writeFileSync(filePath, fs.readFileSync(filePath, 'utf8').replace(LOCAL_CELL, REMOTE_CELL));
@@ -93,24 +136,21 @@ describe('Deepnote E2E — connect a notebook to an existing Jupyter server', fu
 
         await new Workbench().executeCommand(COMMAND_LABEL);
 
-        // First quick pick: choose "Enter the URL of the running Jupyter Server...".
-        const urlPick = await InputBox.create(QUICK_PICK_TIMEOUT);
-        await urlPick.selectQuickPick(ENTER_URL_LABEL);
-
-        // URL input: the token is part of the URL, as the README describes.
-        const urlInput = await InputBox.create(QUICK_PICK_TIMEOUT);
+        // The command opens the URL input directly. The token is part of the URL.
+        const urlInput = await waitForInput(URL_INPUT_TITLE, QUICK_PICK_TIMEOUT);
         await urlInput.setText(`${server.url}?token=${server.token}`);
         await urlInput.confirm();
 
-        // Display name for the server: accept the default.
-        const nameInput = await InputBox.create(QUICK_PICK_TIMEOUT);
+        // Display name for the server, shown once the server has answered: accept the default.
+        const nameInput = await waitForInput(NAME_INPUT_TITLE, KERNEL_CONNECT_TIMEOUT);
         await nameInput.confirm();
 
         // Kernel picker: the server lists its kernels; take the first one.
-        const kernelPick = await InputBox.create(KERNEL_CONNECT_TIMEOUT);
+        const kernelPick = await waitForKernelPicker(KERNEL_CONNECT_TIMEOUT);
         await kernelPick.selectQuickPick(0);
 
-        const output = await runOnceAndAwaitOutput(NOTEBOOK_FILE_NAME, EXPECTED_OUTPUT, FIRST_RUN_OUTPUT_TIMEOUT);
-        expect(output).to.contain(EXPECTED_OUTPUT);
+        const expected = `ran on ${server.marker}`;
+        const output = await runOnceAndAwaitOutput(NOTEBOOK_FILE_NAME, expected, FIRST_RUN_OUTPUT_TIMEOUT);
+        expect(output).to.contain(expected);
     });
 });

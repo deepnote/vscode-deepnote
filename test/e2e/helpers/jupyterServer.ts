@@ -17,7 +17,12 @@ const READY_TIMEOUT = 60_000;
 const READY_POLL_INTERVAL = 500;
 const STOP_TIMEOUT = 10_000;
 
+/** Set only in the environment of the server started here, so its kernels can prove where a cell ran. */
+export const REMOTE_MARKER_ENV = 'DEEPNOTE_E2E_REMOTE_MARKER';
+
 export interface LocalJupyterServer {
+    /** Value of `REMOTE_MARKER_ENV` in the server's kernels. */
+    marker: string;
     /** Base URL, e.g. `http://127.0.0.1:53124/`. */
     url: string;
     token: string;
@@ -65,6 +70,7 @@ async function waitForServer(url: string, token: string, child: ChildProcess): P
 export async function startLocalJupyterServer(): Promise<LocalJupyterServer> {
     const port = await findFreePort();
     const token = crypto.randomBytes(24).toString('hex');
+    const marker = crypto.randomBytes(8).toString('hex');
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepnote-e2e-jupyter-'));
     const url = `http://${LISTEN_HOST}:${port}/`;
 
@@ -81,7 +87,7 @@ export async function startLocalJupyterServer(): Promise<LocalJupyterServer> {
             '--ServerApp.open_browser=False',
             '--no-browser'
         ],
-        { stdio: 'ignore' }
+        { env: { ...process.env, [REMOTE_MARKER_ENV]: marker }, stdio: 'ignore' }
     );
 
     const dispose = async () => {
@@ -102,5 +108,5 @@ export async function startLocalJupyterServer(): Promise<LocalJupyterServer> {
         throw error;
     }
 
-    return { dispose, token, url };
+    return { dispose, marker, token, url };
 }

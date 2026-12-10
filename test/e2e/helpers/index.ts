@@ -2,6 +2,7 @@ export * from './apiToken';
 export * from './assertions';
 export * from './constants';
 export * from './deepnoteTree';
+export * from './jupyterServer';
 export * from './fixtures';
 export * from './mockOpenAiServer';
 export * from './modals';

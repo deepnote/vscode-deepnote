@@ -2,10 +2,11 @@
 // Licensed under the MIT License.
 
 import { inject, injectable } from 'inversify';
-import { notebooks, window, workspace } from 'vscode';
+import { window, workspace } from 'vscode';
 import { IExtensionSyncActivationService } from '../platform/activation/types';
 import { IPythonExtensionChecker } from '../platform/api/types';
 import { InteractiveWindowView, JupyterNotebookView } from '../platform/common/constants';
+import { createControllerDetectionTaskSafely } from '../platform/common/notebookProposedApi';
 import { dispose } from '../platform/common/utils/lifecycle';
 import { IDisposable, IDisposableRegistry } from '../platform/common/types';
 import { IInterpreterService } from '../platform/interpreter/contracts';
@@ -58,8 +59,8 @@ export class KernelRefreshIndicator implements IExtensionSyncActivationService {
         const displayProgress = () => {
             const id = Date.now().toString();
             logger.debug(`Start refreshing Kernel Picker (${id})`);
-            const taskNb = notebooks.createNotebookControllerDetectionTask(JupyterNotebookView);
-            const taskIW = notebooks.createNotebookControllerDetectionTask(InteractiveWindowView);
+            const taskNb = createControllerDetectionTaskSafely(JupyterNotebookView);
+            const taskIW = createControllerDetectionTaskSafely(InteractiveWindowView);
             this.disposables.push(taskNb);
             this.disposables.push(taskIW);
 
@@ -132,8 +133,8 @@ export class KernelRefreshIndicator implements IExtensionSyncActivationService {
             id = Date.now().toString();
             logger.debug(`Start refreshing Kernel Picker (${id})`);
             kernelProgress = new DisposableStore(
-                notebooks.createNotebookControllerDetectionTask(JupyterNotebookView),
-                notebooks.createNotebookControllerDetectionTask(InteractiveWindowView)
+                createControllerDetectionTaskSafely(JupyterNotebookView),
+                createControllerDetectionTaskSafely(InteractiveWindowView)
             );
             this.disposables.push(kernelProgress);
             return kernelProgress;

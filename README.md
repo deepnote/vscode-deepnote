@@ -76,7 +76,7 @@ Open the Command Palette (`Cmd+Shift+P` or `Ctrl+Shift+P`) and type `Deepnote` t
 
 ### Running a notebook on an existing Jupyter server
 
-A `.deepnote` notebook runs on the local Deepnote kernel by default. To run it elsewhere, open the kernel picker (`Notebook: Select Notebook Kernel`), choose **Existing Jupyter Server…**, enter the server URL and token, and pick a kernel on that server. Python cells run there as on any Jupyter server. Deepnote-specific blocks (SQL, inputs, integrations) need `deepnote-toolkit` installed on that server; without it, only Python cells work. The choice lasts for the current session; reopening the notebook selects the local Deepnote kernel again.
+A `.deepnote` notebook runs on the local Deepnote kernel by default. To run it elsewhere, open the Command Palette while the notebook is active and run `Deepnote: Connect to Existing Jupyter Server…`, enter the server URL and token, and pick a kernel on that server. Python cells run there as on any Jupyter server. Deepnote-specific blocks (SQL, inputs, integrations) need `deepnote-toolkit` installed on that server; without it, only Python cells work. The choice lasts for the current session; reopening the notebook selects the local Deepnote kernel again.
 
 ### Syncing with Deepnote Cloud
 

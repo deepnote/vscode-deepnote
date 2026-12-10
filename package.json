@@ -931,6 +931,12 @@
                 "title": "%deepnote.commands.selectInterpreterForNotebook.title%",
                 "enablement": "isWorkspaceTrusted && !deepnote.webExtension",
                 "category": "Deepnote"
+            },
+            {
+                "command": "deepnote.selectExistingJupyterServer",
+                "title": "%deepnote.commands.selectExistingJupyterServer.title%",
+                "enablement": "isWorkspaceTrusted && !deepnote.webExtension",
+                "category": "Deepnote"
             }
         ],
         "submenus": [
@@ -1682,6 +1688,10 @@
                 },
                 {
                     "command": "deepnote.selectInterpreterForNotebook",
+                    "when": "notebookType == 'deepnote' && isWorkspaceTrusted"
+                },
+                {
+                    "command": "deepnote.selectExistingJupyterServer",
                     "when": "notebookType == 'deepnote' && isWorkspaceTrusted"
                 }
             ],

@@ -11,8 +11,7 @@ import {
     QuickPick,
     QuickPickItem,
     QuickPickItemKind,
-    ThemeIcon,
-    notebooks
+    ThemeIcon
 } from 'vscode';
 import { IContributedKernelFinder } from '../../../kernels/internalTypes';
 import { CodespacesJupyterServerSelector } from '../../../codespaces/codeSpacesServerSelector';
@@ -51,6 +50,7 @@ import { IRemoteKernelFinderController } from '../../../kernels/jupyter/finder/t
 import { raceCancellationError } from '../../../platform/common/cancellation';
 import { JupyterServer, JupyterServerCollection, JupyterServerCommand } from '../../../api';
 import { noop } from '../../../platform/common/utils/misc';
+import { createControllerDetectionTaskSafely } from '../../../platform/common/notebookProposedApi';
 
 enum KernelFinderEntityQuickPickType {
     KernelFinder = 'finder',
@@ -462,7 +462,8 @@ export class RemoteNotebookKernelSourceSelector implements IRemoteNotebookKernel
                     return;
                 }
                 case KernelFinderEntityQuickPickType.UriProviderQuickPick: {
-                    const taskNb = notebooks.createNotebookControllerDetectionTask(state.notebook.notebookType);
+                    // Only the "detecting kernels" spinner depends on the proposed API; without it the flow runs unchanged.
+                    const taskNb = createControllerDetectionTaskSafely(state.notebook.notebookType);
                     try {
                         if (lazyQuickPick) {
                             lazyQuickPick.busy = true;

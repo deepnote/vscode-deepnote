@@ -70,6 +70,12 @@ suite('Deepnote command contributions (package.json)', () => {
         });
     }
 
+    test('Connect to Existing Jupyter Server is offered in the command palette only for Deepnote notebooks', () => {
+        const entry = menus.commandPalette.find((entry) => entry.command === 'deepnote.selectExistingJupyterServer');
+
+        expect(entry?.when).to.equal(`${DEEPNOTE_NOTEBOOK_CLAUSE} && isWorkspaceTrusted`);
+    });
+
     test('Restart Kernel is surfaced in the notebook toolbar for Deepnote notebooks', () => {
         const entry = menus['notebook/toolbar'].find(
             (entry) => entry.command === 'deepnote.restartkernel' && entry.when?.includes(DEEPNOTE_NOTEBOOK_CLAUSE)

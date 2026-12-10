@@ -2,9 +2,9 @@
 // Licensed under the MIT License.
 
 import { inject, injectable } from 'inversify';
-import { notebooks } from 'vscode';
 import { IExtensionSyncActivationService } from '../platform/activation/types';
 import { InteractiveWindowView, JupyterNotebookView } from '../platform/common/constants';
+import { createControllerDetectionTaskSafely } from '../platform/common/notebookProposedApi';
 import { dispose } from '../platform/common/utils/lifecycle';
 import { IDisposable, IDisposableRegistry } from '../platform/common/types';
 import { logger } from '../platform/logging';
@@ -55,8 +55,8 @@ export class KernelRefreshIndicator implements IExtensionSyncActivationService {
     private displayProgressIndicator() {
         const id = Date.now().toString();
         logger.debug(`Start refreshing Kernel Picker (${id})`);
-        const taskNb = notebooks.createNotebookControllerDetectionTask(JupyterNotebookView);
-        const taskIW = notebooks.createNotebookControllerDetectionTask(InteractiveWindowView);
+        const taskNb = createControllerDetectionTaskSafely(JupyterNotebookView);
+        const taskIW = createControllerDetectionTaskSafely(InteractiveWindowView);
         this.disposables.push(taskNb);
         this.disposables.push(taskIW);
 

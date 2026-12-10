@@ -169,8 +169,12 @@ export class DeepnoteInitNotebookRunner implements IDeepnoteInitNotebookRunner, 
     private async runInitForKernel(kernel: IKernel): Promise<void> {
         const notebook = kernel.notebook;
 
-        // Only Deepnote notebooks have init notebooks.
-        if (notebook.notebookType !== DEEPNOTE_NOTEBOOK_TYPE) {
+        // Only Deepnote notebooks have init notebooks, and only the local Deepnote kernel gets them: the init
+        // code installs packages and expects the toolkit, which a user's own Jupyter server may not have.
+        if (
+            notebook.notebookType !== DEEPNOTE_NOTEBOOK_TYPE ||
+            kernel.kernelConnectionMetadata.kind !== 'startUsingDeepnoteKernel'
+        ) {
             return;
         }
 

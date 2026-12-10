@@ -931,6 +931,14 @@
                 "title": "%deepnote.commands.selectInterpreterForNotebook.title%",
                 "enablement": "isWorkspaceTrusted && !deepnote.webExtension",
                 "category": "Deepnote"
+            },
+            {
+                "command": "deepnote.selectExistingJupyterServer",
+                "title": "%deepnote.commands.selectExistingJupyterServer.title%",
+                "shortTitle": "%deepnote.commands.selectExistingJupyterServer.shortTitle%",
+                "icon": "$(remote)",
+                "enablement": "isWorkspaceTrusted && !deepnote.webExtension",
+                "category": "Deepnote"
             }
         ],
         "submenus": [
@@ -1159,6 +1167,11 @@
                     "command": "deepnote.replayPylanceLogStep",
                     "group": "navigation@1",
                     "when": "notebookType == 'jupyter-notebook' && notebookType != 'deepnote' && isWorkspaceTrusted && deepnote.replayLogLoaded"
+                },
+                {
+                    "command": "deepnote.selectExistingJupyterServer",
+                    "group": "navigation/execute@6",
+                    "when": "notebookType == 'deepnote' && isWorkspaceTrusted"
                 }
             ],
             "notebook/cell/title": [
@@ -1682,6 +1695,10 @@
                 },
                 {
                     "command": "deepnote.selectInterpreterForNotebook",
+                    "when": "notebookType == 'deepnote' && isWorkspaceTrusted"
+                },
+                {
+                    "command": "deepnote.selectExistingJupyterServer",
                     "when": "notebookType == 'deepnote' && isWorkspaceTrusted"
                 }
             ],

@@ -11,8 +11,7 @@ import {
     QuickPick,
     QuickPickItem,
     QuickPickItemKind,
-    ThemeIcon,
-    notebooks
+    ThemeIcon
 } from 'vscode';
 import { IContributedKernelFinder } from '../../../kernels/internalTypes';
 import { CodespacesJupyterServerSelector } from '../../../codespaces/codeSpacesServerSelector';
@@ -21,6 +20,7 @@ import {
     IRemoteKernelFinder,
     IJupyterServerProviderRegistry
 } from '../../../kernels/jupyter/types';
+import { DEEPNOTE_NOTEBOOK_TYPE } from '../../../kernels/deepnote/types';
 import { IKernelFinder, KernelConnectionMetadata, RemoteKernelConnectionMetadata } from '../../../kernels/types';
 import {
     CodespaceExtensionId,
@@ -50,6 +50,7 @@ import { IRemoteKernelFinderController } from '../../../kernels/jupyter/finder/t
 import { raceCancellationError } from '../../../platform/common/cancellation';
 import { JupyterServer, JupyterServerCollection, JupyterServerCommand } from '../../../api';
 import { noop } from '../../../platform/common/utils/misc';
+import { createControllerDetectionTaskSafely } from '../../../platform/common/notebookProposedApi';
 
 enum KernelFinderEntityQuickPickType {
     KernelFinder = 'finder',
@@ -100,7 +101,11 @@ export class RemoteNotebookKernelSourceSelector implements IRemoteNotebookKernel
         provider: JupyterServerCollection
     ): Promise<RemoteKernelConnectionMetadata | undefined> {
         // Reject if it's not our type
-        if (notebook.notebookType !== JupyterNotebookView && notebook.notebookType !== InteractiveWindowView) {
+        if (
+            notebook.notebookType !== JupyterNotebookView &&
+            notebook.notebookType !== InteractiveWindowView &&
+            notebook.notebookType !== DEEPNOTE_NOTEBOOK_TYPE
+        ) {
             return;
         }
         this.localDisposables.forEach((d) => d.dispose());
@@ -457,7 +462,8 @@ export class RemoteNotebookKernelSourceSelector implements IRemoteNotebookKernel
                     return;
                 }
                 case KernelFinderEntityQuickPickType.UriProviderQuickPick: {
-                    const taskNb = notebooks.createNotebookControllerDetectionTask(JupyterNotebookView);
+                    // Only the "detecting kernels" spinner depends on the proposed API; without it the flow runs unchanged.
+                    const taskNb = createControllerDetectionTaskSafely(state.notebook.notebookType);
                     try {
                         if (lazyQuickPick) {
                             lazyQuickPick.busy = true;

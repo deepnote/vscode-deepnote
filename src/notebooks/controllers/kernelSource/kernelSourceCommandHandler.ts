@@ -9,10 +9,11 @@ import {
     NotebookControllerAffinity,
     NotebookDocument,
     NotebookKernelSourceAction,
-    notebooks,
+    NotebookKernelSourceActionProvider,
     Uri,
     window
 } from 'vscode';
+import { DEEPNOTE_NOTEBOOK_TYPE } from '../../../kernels/deepnote/types';
 import { DisplayOptions } from '../../../kernels/displayOptions';
 import { isPythonKernelConnection, isUserRegisteredKernelSpecConnection } from '../../../kernels/helpers';
 import { ContributedKernelFinderKind } from '../../../kernels/internalTypes';
@@ -27,12 +28,16 @@ import {
 } from '../../../kernels/types';
 import { IExtensionSyncActivationService } from '../../../platform/activation/types';
 import {
+    Commands,
     InteractiveWindowView,
+    JVSC_EXTENSION_ID,
     JupyterNotebookView,
     Telemetry,
     TestingKernelPickerProviderId,
+    UserJupyterServerPickerProviderId,
     isWebExtension
 } from '../../../platform/common/constants';
+import { registerKernelSourceActionProviderSafely } from '../../../platform/common/notebookProposedApi';
 import { dispose } from '../../../platform/common/utils/lifecycle';
 import { IDisposable, IDisposableRegistry } from '../../../platform/common/types';
 import { DataScience } from '../../../platform/common/utils/localize';
@@ -72,9 +77,14 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
         dispose(this.localDisposables);
     }
     activate(): void {
+        // Registered before the kernel source providers below, which use proposed API that stock VS Code does not
+        // grant this extension. The command itself uses only stable API.
+        this.localDisposables.push(
+            commands.registerCommand(Commands.SelectExistingJupyterServer, this.onSelectExistingJupyterServer, this)
+        );
         if (!isWebExtension()) {
             this.localDisposables.push(
-                notebooks.registerKernelSourceActionProvider(JupyterNotebookView, {
+                registerKernelSourceActionProviderSafely(JupyterNotebookView, {
                     provideNotebookKernelSourceActions: () => {
                         return [
                             {
@@ -87,7 +97,7 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
                 })
             );
             this.localDisposables.push(
-                notebooks.registerKernelSourceActionProvider(InteractiveWindowView, {
+                registerKernelSourceActionProviderSafely(InteractiveWindowView, {
                     provideNotebookKernelSourceActions: () => {
                         return [
                             {
@@ -103,7 +113,7 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
             let kernelSpecActions: NotebookKernelSourceAction[] = [];
             const kernelSpecActionChangeEmitter = new EventEmitter<void>();
             this.localDisposables.push(
-                notebooks.registerKernelSourceActionProvider(JupyterNotebookView, {
+                registerKernelSourceActionProviderSafely(JupyterNotebookView, {
                     onDidChangeNotebookKernelSourceActions: kernelSpecActionChangeEmitter.event,
                     provideNotebookKernelSourceActions: () => {
                         return kernelSpecActions;
@@ -112,7 +122,7 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
             );
 
             this.localDisposables.push(
-                notebooks.registerKernelSourceActionProvider(InteractiveWindowView, {
+                registerKernelSourceActionProviderSafely(InteractiveWindowView, {
                     onDidChangeNotebookKernelSourceActions: kernelSpecActionChangeEmitter.event,
                     provideNotebookKernelSourceActions: () => {
                         return kernelSpecActions;
@@ -177,53 +187,77 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
             if (this.providerMappings.has(id)) {
                 return;
             }
-            const providerItemNb = notebooks.registerKernelSourceActionProvider(JupyterNotebookView, {
-                provideNotebookKernelSourceActions: () => {
-                    return [
-                        {
-                            get label() {
-                                return collection.label;
-                            },
-                            get documentation() {
-                                return collection.documentation;
-                            },
-                            command: {
-                                command: 'deepnote.kernel.selectJupyterServerKernel',
-                                arguments: [collection.extensionId, collection.id],
-                                title: collection.label
-                            }
-                        }
-                    ];
-                }
-            });
-            const providerItemIW = notebooks.registerKernelSourceActionProvider(InteractiveWindowView, {
-                provideNotebookKernelSourceActions: () => {
-                    return [
-                        {
-                            get label() {
-                                return collection.label;
-                            },
-                            get documentation() {
-                                return collection.documentation;
-                            },
-                            command: {
-                                command: 'deepnote.kernel.selectJupyterServerKernel',
-                                arguments: [collection.extensionId, collection.id],
-                                title: collection.label
-                            }
-                        }
-                    ];
-                }
-            });
-            this.localDisposables.push(providerItemNb);
-            this.localDisposables.push(providerItemIW);
-            this.providerMappings.set(id, { disposables: [providerItemNb, providerItemIW], provider: collection });
+            const providerItemNb = registerKernelSourceActionProviderSafely(
+                JupyterNotebookView,
+                this.createRemoteServerActionProvider(collection)
+            );
+            const providerItemIW = registerKernelSourceActionProviderSafely(
+                InteractiveWindowView,
+                this.createRemoteServerActionProvider(collection)
+            );
+            const disposables = [providerItemNb, providerItemIW];
+            // Deepnote notebooks may run on a Jupyter server the user typed in, but not on servers contributed by
+            // other extensions or the internal Deepnote collection.
+            if (collection.id === UserJupyterServerPickerProviderId) {
+                disposables.push(
+                    registerKernelSourceActionProviderSafely(
+                        DEEPNOTE_NOTEBOOK_TYPE,
+                        this.createRemoteServerActionProvider(collection)
+                    )
+                );
+            }
+            this.localDisposables.push(...disposables);
+            this.providerMappings.set(id, { disposables, provider: collection });
         });
         this.providerMappings.forEach(({ disposables }, id) => {
             if (!existingItems.has(id)) {
                 dispose(disposables);
                 this.providerMappings.delete(id);
             }
+        });
+    }
+    private createRemoteServerActionProvider(collection: JupyterServerCollection): NotebookKernelSourceActionProvider {
+        return {
+            provideNotebookKernelSourceActions: () => {
+                return [
+                    {
+                        get label() {
+                            return collection.label;
+                        },
+                        get documentation() {
+                            return collection.documentation;
+                        },
+                        command: {
+                            command: 'deepnote.kernel.selectJupyterServerKernel',
+                            arguments: [collection.extensionId, collection.id],
+                            title: collection.label
+                        }
+                    }
+                ];
+            }
+        };
+    }
+    private async onSelectExistingJupyterServer(): Promise<void> {
+        const editor = window.activeNotebookEditor;
+        if (editor?.notebook.notebookType !== DEEPNOTE_NOTEBOOK_TYPE) {
+            return;
+        }
+        const uriRegistration =
+            ServiceContainer.instance.get<IJupyterServerProviderRegistry>(IJupyterServerProviderRegistry);
+        const collection = uriRegistration.jupyterCollections.find((c) => c.id === UserJupyterServerPickerProviderId);
+        if (!collection) {
+            return;
+        }
+        const controllerId = await this.onSelectRemoteKernel(collection.extensionId, collection.id, editor.notebook);
+        if (!controllerId) {
+            return;
+        }
+        // The kernel picker selects the controller from the id its command returns; this command has no picker, so it
+        // selects the controller itself.
+        await commands.executeCommand('notebook.selectKernel', {
+            notebookEditor: editor,
+            id: controllerId,
+            extension: JVSC_EXTENSION_ID
         });
     }
     private async onSelectLocalKernel(
@@ -273,7 +307,8 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
             return;
         }
         const controllers = this.controllerRegistration.addOrUpdate(kernel, [
-            notebook.notebookType as typeof JupyterNotebookView | typeof InteractiveWindowView
+            notebook.notebookType as
+                typeof JupyterNotebookView | typeof InteractiveWindowView | typeof DEEPNOTE_NOTEBOOK_TYPE
         ]);
         if (!Array.isArray(controllers) || controllers.length === 0) {
             logger.warn(`No controller created for selected kernel connection ${kernel.kind}:${kernel.id}`);

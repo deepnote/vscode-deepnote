@@ -354,6 +354,9 @@ export namespace DataScience {
     export const jupyterSelectUriCommandLabel = l10n.t('Enter the URL of the running Jupyter Server...');
     export const jupyterSelectUriInputTitle = l10n.t('Enter the URL of the running Jupyter Server');
     export const jupyterSelectUriInputPlaceholder = l10n.t('Enter the URL of the running Jupyter Server');
+    export const connectingToJupyterServer = l10n.t(
+        'Connecting to Jupyter server… This can take a minute if the server is starting up.'
+    );
     export const connectToToTheJupyterServer = (url: string) => l10n.t('Connect to the Jupyter Server {0}', url);
     export const enterOrSelectRemoteJupyterPlaceholder = l10n.t('Enter a remote URL, or select a remote server');
     export const selectRemoteJupyterPlaceholder = l10n.t('Select a remote server');

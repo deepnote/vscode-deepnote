@@ -6,6 +6,7 @@ import { EXTENSION_ROOT_DIR_FOR_TESTS } from './constants.node';
 interface CommandContribution {
     command: string;
     enablement?: string;
+    icon?: string;
 }
 
 interface MenuContribution {
@@ -74,6 +75,15 @@ suite('Deepnote command contributions (package.json)', () => {
         const entry = menus.commandPalette.find((entry) => entry.command === 'deepnote.selectExistingJupyterServer');
 
         expect(entry?.when).to.equal(`${DEEPNOTE_NOTEBOOK_CLAUSE} && isWorkspaceTrusted`);
+    });
+
+    test('Connect to Existing Jupyter Server has a toolbar button for Deepnote notebooks', () => {
+        const entry = menus['notebook/toolbar'].find(
+            (entry) => entry.command === 'deepnote.selectExistingJupyterServer'
+        );
+
+        expect(entry?.when).to.equal(`${DEEPNOTE_NOTEBOOK_CLAUSE} && isWorkspaceTrusted`);
+        expect(commandsById.get('deepnote.selectExistingJupyterServer')?.icon).to.be.a('string');
     });
 
     test('Restart Kernel is surfaced in the notebook toolbar for Deepnote notebooks', () => {

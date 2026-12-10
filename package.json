@@ -935,6 +935,8 @@
             {
                 "command": "deepnote.selectExistingJupyterServer",
                 "title": "%deepnote.commands.selectExistingJupyterServer.title%",
+                "shortTitle": "%deepnote.commands.selectExistingJupyterServer.shortTitle%",
+                "icon": "$(remote)",
                 "enablement": "isWorkspaceTrusted && !deepnote.webExtension",
                 "category": "Deepnote"
             }
@@ -1165,6 +1167,11 @@
                     "command": "deepnote.replayPylanceLogStep",
                     "group": "navigation@1",
                     "when": "notebookType == 'jupyter-notebook' && notebookType != 'deepnote' && isWorkspaceTrusted && deepnote.replayLogLoaded"
+                },
+                {
+                    "command": "deepnote.selectExistingJupyterServer",
+                    "group": "navigation/execute@6",
+                    "when": "notebookType == 'deepnote' && isWorkspaceTrusted"
                 }
             ],
             "notebook/cell/title": [

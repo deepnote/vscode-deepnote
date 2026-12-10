@@ -3,6 +3,7 @@
 
 import { inject, injectable } from 'inversify';
 import {
+    CancellationError,
     CancellationTokenSource,
     commands,
     EventEmitter,
@@ -10,6 +11,7 @@ import {
     NotebookDocument,
     NotebookKernelSourceAction,
     NotebookKernelSourceActionProvider,
+    ProgressLocation,
     Uri,
     window
 } from 'vscode';
@@ -248,7 +250,20 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
         if (!collection) {
             return;
         }
-        const controllerId = await this.onSelectRemoteKernel(collection.extensionId, collection.id, editor.notebook);
+        let controllerId: string | undefined;
+        try {
+            controllerId = await this.onSelectRemoteKernel(
+                collection.extensionId,
+                collection.id,
+                editor.notebook,
+                true
+            );
+        } catch (ex) {
+            if (ex instanceof CancellationError) {
+                return;
+            }
+            throw ex;
+        }
         if (!controllerId) {
             return;
         }
@@ -282,7 +297,12 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
             return this.getSelectedController(notebook, kernel);
         }
     }
-    private async onSelectRemoteKernel(extensionId: string, providerId: string, notebook?: NotebookDocument) {
+    private async onSelectRemoteKernel(
+        extensionId: string,
+        providerId: string,
+        notebook?: NotebookDocument,
+        showConnectingProgress = false
+    ) {
         notebook = notebook || window.activeNotebookEditor?.notebook;
         if (!notebook && window.activeTextEditor) {
             // find associated notebook document for the active text editor
@@ -299,8 +319,50 @@ export class KernelSourceCommandHandler implements IExtensionSyncActivationServi
         const selector = ServiceContainer.instance.get<IRemoteNotebookKernelSourceSelector>(
             IRemoteNotebookKernelSourceSelector
         );
-        const kernel = await selector.selectRemoteKernel(notebook, provider);
+        const kernel = await selector.selectRemoteKernel(
+            notebook,
+            showConnectingProgress ? this.withConnectingProgress(provider) : provider
+        );
         return this.getSelectedController(notebook, kernel);
+    }
+    /**
+     * Shows a notification while the typed server URL is verified. The server may be cold-starting, which can take
+     * a long time, and the URL input otherwise gives no feedback after Enter.
+     */
+    private withConnectingProgress(provider: JupyterServerCollection): JupyterServerCollection {
+        const commandProvider = provider.commandProvider;
+        const handleCommand = commandProvider?.handleCommand?.bind(commandProvider);
+        if (!commandProvider || !handleCommand) {
+            return provider;
+        }
+        return {
+            ...provider,
+            commandProvider: {
+                provideCommands: (value, token) => commandProvider.provideCommands(value, token),
+                handleCommand: (command, token) =>
+                    window.withProgress(
+                        {
+                            location: ProgressLocation.Notification,
+                            title: DataScience.connectingToJupyterServer,
+                            cancellable: true
+                        },
+                        async (_progress, progressToken) => {
+                            const cts = new CancellationTokenSource();
+                            const cancel = () => cts.cancel();
+                            const subscriptions = [
+                                token.onCancellationRequested(cancel),
+                                progressToken.onCancellationRequested(cancel)
+                            ];
+                            try {
+                                return await handleCommand(command, cts.token);
+                            } finally {
+                                dispose(subscriptions);
+                                cts.dispose();
+                            }
+                        }
+                    )
+            }
+        };
     }
     private async getSelectedController(notebook: NotebookDocument, kernel?: KernelConnectionMetadata) {
         if (!kernel) {

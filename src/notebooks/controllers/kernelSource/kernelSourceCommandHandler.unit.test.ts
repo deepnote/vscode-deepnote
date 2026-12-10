@@ -106,14 +106,14 @@ suite('KernelSourceCommandHandler - connect to existing Jupyter server', () => {
             connection: kernel,
             controller: { id: CONTROLLER_ID, updateNotebookAffinity: () => undefined }
         } as unknown as IVSCodeNotebookController;
-        when(selectorMock.selectRemoteKernel(notebook, collection)).thenResolve(
+        when(selectorMock.selectRemoteKernel(notebook, anything())).thenResolve(
             kernel as RemoteKernelConnectionMetadata
         );
         when(controllerRegistrationMock.addOrUpdate(kernel, anything())).thenReturn([controller]);
 
         await commandCallback();
 
-        verify(selectorMock.selectRemoteKernel(notebook, collection)).once();
+        verify(selectorMock.selectRemoteKernel(notebook, anything())).once();
         verify(
             mockedVSCodeNamespaces.commands.executeCommand(
                 'notebook.selectKernel',
@@ -125,7 +125,7 @@ suite('KernelSourceCommandHandler - connect to existing Jupyter server', () => {
     test('does nothing when no kernel is picked', async () => {
         const notebook = notebookOfType(DEEPNOTE_NOTEBOOK_TYPE);
         activeEditorFor(notebook);
-        when(selectorMock.selectRemoteKernel(notebook, collection)).thenResolve(undefined);
+        when(selectorMock.selectRemoteKernel(notebook, anything())).thenResolve(undefined);
 
         await commandCallback();
 

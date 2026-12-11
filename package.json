@@ -3084,6 +3084,10 @@
         "js-yaml@3": "3.15.2",
         "@tootallnate/once": "2.0.1",
         "uuid@8": "11.1.1",
-        "katex": "0.18.2"
+        "katex": "0.18.2",
+        "glob@13": "$glob",
+        "vscode-extension-tester": {
+            "glob": "$glob"
+        }
     }
 }

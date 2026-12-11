@@ -600,6 +600,18 @@ suite('createAppPreviewApi', () => {
             await assertJson(await getAppData(), 404, { message: NO_RUN_RESULTS_MESSAGE });
         });
 
+        test('answers 404 when the latest results do not record when their run started', async () => {
+            when(runFiles.readLatest('nb-1')).thenResolve(
+                createDeepnoteFile({
+                    project: createDeepnoteProject({
+                        notebooks: [createDeepnoteNotebook({ id: 'nb-1', blocks: [jsonBlock({ total: 2 })] })]
+                    })
+                })
+            );
+
+            await assertJson(await getAppData(), 404, { message: NO_RUN_RESULTS_MESSAGE });
+        });
+
         test("answers the latest results' first JSON object and when that run started, not this preview's own run", async () => {
             await finishRun('success');
             when(runFiles.readLatest('nb-1')).thenResolve(latestFile([jsonBlock({ total: 2 })]));
@@ -726,8 +738,12 @@ suite('createAppPreviewApi', () => {
         setup(() => {
             emptyFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'deepnote-app-preview-api-'));
             getProject.returns(FRAMES_PROJECT);
-            // The reader falls back to $HOME/work, which must not hold the developer's own frames here.
-            sinon.stub(platformUtils, 'getEnvironmentVariable').callThrough().withArgs('HOME').returns(emptyFolder);
+            // The editor's own DEEPNOTE_ARTIFACTS_ROOT would move the reader away from the fixture frames.
+            sinon
+                .stub(platformUtils, 'getEnvironmentVariable')
+                .callThrough()
+                .withArgs('DEEPNOTE_ARTIFACTS_ROOT')
+                .returns(undefined);
         });
 
         teardown(() => {

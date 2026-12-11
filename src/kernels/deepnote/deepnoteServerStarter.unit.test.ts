@@ -7,6 +7,7 @@ import { CancellationTokenSource, Uri } from 'vscode';
 import { serializeProjectFile } from '../../notebooks/deepnote/deepnoteTestHelpers';
 import { IProcessServiceFactory } from '../../platform/common/process/types.node';
 import { IAsyncDisposableRegistry, IOutputChannel } from '../../platform/common/types';
+import { platformUtils } from '../../platform/common/utils/platform.node';
 import { PythonExtension } from '@vscode/python-extension';
 import { setPythonApi } from '../../platform/interpreter/helpers';
 import { IUserpodApiEndpoints } from '../../platform/notebooks/deepnote/types';
@@ -50,10 +51,16 @@ suite('DeepnoteServerStarter', () => {
     let mockOutputChannel: IOutputChannel;
     let mockAsyncRegistry: IAsyncDisposableRegistry;
     let mockUserpodApiEndpoints: IUserpodApiEndpoints;
+    let getEnvironmentVariable: sinon.SinonStub<
+        Parameters<typeof platformUtils.getEnvironmentVariable>,
+        ReturnType<typeof platformUtils.getEnvironmentVariable>
+    >;
 
     setup(() => {
         __resetRuntimeCoreMock();
         resetVSCodeMocks();
+        getEnvironmentVariable = sinon.stub(platformUtils, 'getEnvironmentVariable').callThrough();
+        getEnvironmentVariable.withArgs('DEEPNOTE_ARTIFACTS_ROOT').returns(undefined);
 
         mockProcessServiceFactory = mock<IProcessServiceFactory>();
         mockAgentSkillsManager = mock<DeepnoteAgentSkillsManager>();
@@ -115,17 +122,32 @@ suite('DeepnoteServerStarter', () => {
                         DEEPNOTE_RUNTIME__RUNNING_IN_DETACHED_MODE: 'true',
                         DEEPNOTE_RUNTIME__WEBAPP_URL: 'http://127.0.0.1:5555',
                         DEEPNOTE_RUNTIME__PROJECT_SECRET: 'token-a',
-                        DEEPNOTE_RUNTIME__PROJECT_ID: 'project-a'
+                        DEEPNOTE_RUNTIME__PROJECT_ID: 'project-a',
+                        DEEPNOTE_ARTIFACTS_ROOT: '/workspace/project'
                     },
                     {
                         DEEPNOTE_RUNTIME__ENV_INTEGRATION_ENABLED: 'true',
                         DEEPNOTE_RUNTIME__RUNNING_IN_DETACHED_MODE: 'true',
                         DEEPNOTE_RUNTIME__WEBAPP_URL: 'http://127.0.0.1:5555',
                         DEEPNOTE_RUNTIME__PROJECT_SECRET: 'token-b',
-                        DEEPNOTE_RUNTIME__PROJECT_ID: 'project-b'
+                        DEEPNOTE_RUNTIME__PROJECT_ID: 'project-b',
+                        DEEPNOTE_ARTIFACTS_ROOT: '/workspace/project'
                     }
                 ],
                 "notebook B's server must carry ONLY project B's id and bearer token"
+            );
+        });
+    });
+
+    suite('DataFrame storage root', () => {
+        test("resolves the editor's relative DEEPNOTE_ARTIFACTS_ROOT against the notebook's folder, without the integration endpoint", async () => {
+            getEnvironmentVariable.withArgs('DEEPNOTE_ARTIFACTS_ROOT').returns('frames');
+
+            await serverStarter.startServer(interpreter, uriA);
+
+            assert.deepStrictEqual(
+                __getStartServerCalls().map((c) => c.env),
+                [{ DEEPNOTE_ARTIFACTS_ROOT: '/workspace/project/frames' }]
             );
         });
     });

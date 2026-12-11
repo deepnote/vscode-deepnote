@@ -88,7 +88,7 @@ export class DeepnoteServerProvider
                 label: `Deepnote Toolkit (jupyter:${info.jupyterPort}, lsp:${info.lspPort})`,
                 connectionInformation: {
                     baseUrl: Uri.parse(info.url),
-                    token: info.token || ''
+                    token: info.token
                 }
             });
         }
@@ -112,7 +112,7 @@ export class DeepnoteServerProvider
             label: server.label,
             connectionInformation: {
                 baseUrl: Uri.parse(serverInfo.url),
-                token: serverInfo.token || ''
+                token: serverInfo.token
             }
         };
     }

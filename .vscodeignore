@@ -96,6 +96,7 @@ pythonFiles/lib/**/*.egg-info/**
 pythonFiles/lib/python/bin/**
 pythonFiles/lib/python/debugpy/**
 pythonFiles/tests/**
+resources/appPreview/**
 scripts/**
 src/**
 test/**

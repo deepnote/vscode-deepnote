@@ -14,7 +14,7 @@ reason = "CVE-2025-14505 (elliptic): dev-only, via node-stdlib-browser; no patch
 [[IgnoredVulns]]
 id = "GHSA-c6wh-w8c3-cv3g"
 ignoreUntil = 2027-01-06
-reason = "CVE-2026-144291 (glob): dev-only 7.2.3, 10.5.0 and 13.0.7 copies; range-only match, the vulnerable code starts in 14.0.0. See .nsprc."
+reason = "CVE-2026-144291 (glob): dev-only 7.2.3 and 10.5.0 copies; range-only match, the vulnerable code starts in 14.0.0. See .nsprc."
 
 [[IgnoredVulns]]
 id = "GHSA-c859-jr93-m5j4"
@@ -25,8 +25,3 @@ reason = "CVE-2026-140006 (minimatch): escape() leaves a leading ! or # live; de
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-01-06
 reason = "CVE-2026-118764 (minimatch): crafted-pattern DoS; dev-only 9.x/10.x copies fed repo patterns only; no shipped copy in range; fix only in 11.0.1+. See .nsprc."
-
-[[IgnoredVulns]]
-id = "GHSA-qxr8-q827-836c"
-ignoreUntil = 2027-01-06
-reason = "CVE-2026-137196 (glob): dev-only 13.0.7 copies under test-cli, vsce, c8 and extest; no 13.x fix; none gets ignore patterns from outside the repo. See .nsprc."

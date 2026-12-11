@@ -98,6 +98,7 @@ export const startServer: RuntimeCore['startServer'] = async (options) => {
         url: `http://127.0.0.1:${50000 + id}`,
         jupyterPort: 50000 + id,
         lspPort: 51000 + id,
+        token: `token-${id}`,
         process: makeFakeProcess(id),
         // Never settles: the fake server never exits.
         exited: new Promise<ServerExit>(() => undefined),

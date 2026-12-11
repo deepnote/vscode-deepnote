@@ -7,6 +7,7 @@ import { IDisposable } from '../../../platform/common/types';
 import { generateUuid } from '../../../platform/common/uuid';
 import { logger } from '../../../platform/logging';
 import { extname, extUri } from '../../../platform/vscode-path/resources';
+import type { DeepnoteTokenReply } from './appClientTypes';
 import { createAppPreviewApi } from './appPreviewApi.node';
 import type { AppPreviewRunFiles } from './appPreviewRunFiles.node';
 import { findNotebookById } from './appPreviewWorkspace.node';
@@ -294,8 +295,9 @@ export class AppPreviewSession implements IDisposable {
             apiOrigin: pageOrigin,
             expiresAtSeconds: Math.floor(Date.now() / 1000) + TOKEN_LIFETIME_SECONDS,
             // The client's `dataframe()` reads the project from here.
-            ...(this.project ? { projectId: this.project.id } : {})
-        });
+            projectId: this.project?.id ?? null,
+            notebookId: null
+        } satisfies DeepnoteTokenReply);
     }
 
     private async serveFolder(req: Request, res: Response): Promise<void> {

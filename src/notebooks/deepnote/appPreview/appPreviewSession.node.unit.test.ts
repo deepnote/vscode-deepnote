@@ -14,6 +14,7 @@ import { EXTENSION_ROOT_DIR_FOR_TESTS } from '../../../test/constants.node';
 import { stubWorkspaceFsOnDisk } from '../../../test/mocks/vscodeFs';
 import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../../test/vscode-mock';
 import { createDeepnoteFile, createDeepnoteNotebook, createDeepnoteProject } from '../deepnoteTestHelpers';
+import type { DeepnoteTokenReply } from './appClientTypes';
 import { RUN_NOT_FOUND_MESSAGE } from './appPreviewApi.node';
 import { AppPreviewRunFiles } from './appPreviewRunFiles.node';
 import { AppPreviewSession, type AppPreviewProject } from './appPreviewSession.node';
@@ -23,13 +24,6 @@ const CSP = "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:
 const CLIENT_SCRIPT = '/* the bundled client */\n';
 const HOSTED = 'https://deepnote.com/static/app-client/v1.js';
 const SWAPPED = '<script src="/__deepnote/client.js">';
-
-interface TokenReply {
-    token: string;
-    apiOrigin: string;
-    expiresAtSeconds: number;
-    projectId?: string;
-}
 
 interface RawResponse {
     status: number;
@@ -81,14 +75,14 @@ function forwardTo(url: string): void {
     when(mockedVSCodeNamespaces.env.asExternalUri(anything())).thenCall(() => Promise.resolve(Uri.parse(url)));
 }
 
-async function requestToken(session: AppPreviewSession): Promise<TokenReply> {
+async function requestToken(session: AppPreviewSession): Promise<DeepnoteTokenReply> {
     const response = await request(session, '/__deepnote/api-token', {
         method: 'POST',
         headers: { origin: 'http://127.0.0.1:1234' }
     });
     assert.strictEqual(response.status, 200);
 
-    return JSON.parse(response.body.toString()) as TokenReply;
+    return JSON.parse(response.body.toString()) as DeepnoteTokenReply;
 }
 
 suite('AppPreviewSession', () => {
@@ -317,18 +311,22 @@ suite('AppPreviewSession', () => {
 
             assert.strictEqual(response.status, 200);
             assert.strictEqual(response.headers['cache-control'], 'no-store');
-            const { token, expiresAtSeconds, ...rest } = JSON.parse(response.body.toString()) as TokenReply;
-            assert.deepStrictEqual(rest, { apiOrigin: 'https://abc-4567.app.github.dev', projectId: 'project-1' });
+            const { token, expiresAtSeconds, ...rest } = JSON.parse(response.body.toString()) as DeepnoteTokenReply;
+            assert.deepStrictEqual(rest, {
+                apiOrigin: 'https://abc-4567.app.github.dev',
+                projectId: 'project-1',
+                notebookId: null
+            });
             assert.isNotEmpty(token);
             // In seconds, and further ahead than the minute before expiry at which the client asks again.
             assert.isAbove(expiresAtSeconds, nowSeconds + 60);
             assert.isBelow(expiresAtSeconds, nowSeconds + 24 * 60 * 60);
         });
 
-        test('leaves the project ID out without a project', async () => {
+        test('hands out a null project ID without a project', async () => {
             const session = await startSession({ project: null });
 
-            assert.notProperty(await requestToken(session), 'projectId');
+            assert.isNull((await requestToken(session)).projectId);
         });
 
         test('hands out the project setProject() sets from the next token request on', async () => {
@@ -387,8 +385,12 @@ suite('AppPreviewSession', () => {
                 'appPreview',
                 'frames'
             );
-            // The reader falls back to $HOME/work, which must not hold the developer's own frames here.
-            sinon.stub(platformUtils, 'getEnvironmentVariable').callThrough().withArgs('HOME').returns(tmp);
+            // The editor's own DEEPNOTE_ARTIFACTS_ROOT would move the reader away from the fixture frames.
+            sinon
+                .stub(platformUtils, 'getEnvironmentVariable')
+                .callThrough()
+                .withArgs('DEEPNOTE_ARTIFACTS_ROOT')
+                .returns(undefined);
             const session = await startSession({ project: { id: projectId, folder: framesFolder } });
             const { token } = await requestToken(session);
             const dataframeStatus = async () =>

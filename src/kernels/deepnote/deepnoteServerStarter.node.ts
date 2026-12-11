@@ -21,6 +21,7 @@ import { sleep } from '../../platform/common/utils/async';
 import { generateUuid } from '../../platform/common/uuid';
 import { DeepnoteServerStartupError } from '../../platform/errors/deepnoteKernelErrors';
 import { getFilePath } from '../../platform/common/platform/fs-paths.node';
+import { resolveArtifactsRoot } from '../../platform/deepnote/deepnoteServerUtils.node';
 import { logger } from '../../platform/logging';
 import { IUserpodApiEndpoints } from '../../platform/notebooks/deepnote/types';
 import { PythonEnvironment } from '../../platform/pythonEnvironments/info';
@@ -211,6 +212,8 @@ export class DeepnoteServerStarter implements IDeepnoteServerStarter, IExtension
             endpoint: this.userpodApiEndpoints,
             extraEnv
         });
+        // The app preview reads stored DataFrames from the same root, and the toolkit refuses a relative one.
+        extraEnv['DEEPNOTE_ARTIFACTS_ROOT'] = resolveArtifactsRoot(path.dirname(deepnoteFileUri.fsPath));
 
         // Initialize output tracking for error reporting
         this.serverOutputByFile.set(fileKey, { stdout: '', stderr: '' });

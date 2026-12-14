@@ -337,6 +337,39 @@ suite('AppPreviewSession', () => {
             assert.strictEqual((await requestToken(session)).projectId, 'project-2');
         });
 
+        const other = createDeepnoteNotebook({ id: 'nb-other' });
+        const siblingProjects: [string, Parameters<typeof createDeepnoteProject>[0], string | null][] = [
+            // Deepnote Cloud's export names the init notebook only in that notebook's own file.
+            [
+                "the project's only notebook besides its init notebook",
+                { initNotebookId: 'nb-other', notebooks: [other] },
+                'nb-main'
+            ],
+            [
+                "the project's only notebook when another project's file is beside it",
+                { id: 'project-2', notebooks: [other] },
+                'nb-main'
+            ],
+            [
+                "the project's only notebook when a copy of its file is beside it",
+                { notebooks: [createDeepnoteNotebook({ id: 'nb-main' })] },
+                'nb-main'
+            ],
+            ['no notebook when the project has several', { notebooks: [other] }, null]
+        ];
+        for (const [description, siblingProject, notebookId] of siblingProjects) {
+            test(`hands out ${description}`, async () => {
+                stubWorkspaceFsOnDisk();
+                const main = createDeepnoteProject({ notebooks: [createDeepnoteNotebook({ id: 'nb-main' })] });
+                const sibling = createDeepnoteProject(siblingProject);
+                write('main.deepnote', serializeDeepnoteFile(createDeepnoteFile({ project: main })), tmp);
+                write('sibling.deepnote', serializeDeepnoteFile(createDeepnoteFile({ project: sibling })), tmp);
+                const session = await startSession();
+
+                assert.strictEqual((await requestToken(session)).notebookId, notebookId);
+            });
+        }
+
         test('answers 403 to a token request without an Origin', async () => {
             const session = await startSession();
 

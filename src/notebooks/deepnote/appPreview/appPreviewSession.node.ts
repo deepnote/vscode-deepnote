@@ -10,7 +10,7 @@ import { extname, extUri } from '../../../platform/vscode-path/resources';
 import type { DeepnoteTokenReply } from './appClientTypes';
 import { createAppPreviewApi } from './appPreviewApi.node';
 import type { AppPreviewRunFiles } from './appPreviewRunFiles.node';
-import { findNotebookById } from './appPreviewWorkspace.node';
+import { findAppNotebookId, findNotebookById } from './appPreviewWorkspace.node';
 import type { AppPreviewApi, IAppPreviewRunner } from './types';
 
 export interface AppPreviewProject {
@@ -281,7 +281,7 @@ export class AppPreviewSession implements IDisposable {
      * Answers the client as Deepnote answers it for a public app. The client calls the API on `apiOrigin`, which must
      * be the page's origin as the browser sees it, and a forwarded URL can make that differ from the server's own.
      */
-    private sendToken(req: Request, res: Response): void {
+    private async sendToken(req: Request, res: Response): Promise<void> {
         const pageOrigin = req.get('origin');
         if (!pageOrigin) {
             res.status(403).type('text/plain').send('Forbidden');
@@ -289,14 +289,16 @@ export class AppPreviewSession implements IDisposable {
             return;
         }
 
+        const project = this.project;
         res.set('Cache-Control', 'no-store');
         res.json({
             token: this.token,
             apiOrigin: pageOrigin,
             expiresAtSeconds: Math.floor(Date.now() / 1000) + TOKEN_LIFETIME_SECONDS,
             // The client's `dataframe()` reads the project from here.
-            projectId: this.project?.id ?? null,
-            notebookId: null
+            projectId: project?.id ?? null,
+            // The notebook that the client's `notebook()` connects to when the page passes no ID.
+            notebookId: project ? await findAppNotebookId(project) : null
         } satisfies DeepnoteTokenReply);
     }
 

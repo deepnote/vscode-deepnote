@@ -38,6 +38,7 @@ import { venvPython } from '../../helpers/venv';
 const FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview');
 const RUNS_FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-runs');
 const APP_DATA_FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-app-data');
+const OWN_NOTEBOOK_FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-own-notebook');
 const DATAFRAMES_FIXTURE = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-dataframes');
 const INPUTS_NOTEBOOK_FIXTURE = 'app-preview-inputs.deepnote';
 const RUNS_NOTEBOOK_FIXTURES = ['app-preview-runs.deepnote', 'app-preview-runs-init.deepnote'];
@@ -47,6 +48,7 @@ const SYNCED_TITLE = 'Synced fixture';
 const RELOAD_TITLE = 'Reload fixture';
 const REUSE_TITLE = 'Reuse fixture';
 const INPUTS_TITLE = 'Inputs fixture';
+const OWN_NOTEBOOK_TITLE = 'Own notebook fixture';
 const RUNS_TITLE = 'Runs fixture';
 const APP_DATA_TITLE = 'App data fixture';
 const DATAFRAMES_APP = 'app';
@@ -389,6 +391,14 @@ describe('Deepnote: Preview App — serve a data app folder in the built-in brow
         return path.basename(project);
     }
 
+    function addOwnNotebookProject(): string {
+        const project = fs.mkdtempSync(path.join(workspaceDir, 'own-notebook-'));
+        fs.cpSync(OWN_NOTEBOOK_FIXTURE_APP, path.join(project, 'app'), { recursive: true });
+        copyFixtureIntoDir(project, INPUTS_NOTEBOOK_FIXTURE);
+
+        return path.basename(project);
+    }
+
     before(async function () {
         workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepnote-e2e-preview-'));
         fs.mkdirSync(path.join(workspaceDir, '.vscode'));
@@ -489,6 +499,21 @@ describe('Deepnote: Preview App — serve a data app folder in the built-in brow
         } finally {
             fs.writeFileSync(inputsNotebookFile, original);
         }
+    });
+
+    it("connects a page that names no notebook to its project's only notebook", async function () {
+        const screenshot = createScreenshotter(this);
+        const folder = addOwnNotebookProject();
+
+        await selectDeepnoteContextMenu(await findExplorerChildItem(folder, 'app'), 'Preview App');
+
+        const report = await onIntegratedBrowserPage(OWN_NOTEBOOK_TITLE, async () => {
+            const read = await readReport(['inputs']);
+            await screenshot('own-notebook-inputs');
+
+            return read;
+        });
+        expect(report).to.deep.equal([NOTEBOOK_INPUTS]);
     });
 
     it("runs the workspace notebook with each run's inputs, after its init notebook, and reports its result or its error", async function () {

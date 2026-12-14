@@ -302,11 +302,15 @@ export class DeepnoteServerStarter implements IDeepnoteServerStarter, IExtension
     }
 
     /**
-     * Check if a server is still running by probing its /api endpoint.
+     * Check if a server is still running by probing an endpoint that needs its token: another notebook's server may
+     * have taken over the port.
      */
     private async isServerRunning(serverInfo: DeepnoteServerInfo): Promise<boolean> {
         try {
-            const response = await fetch(`${serverInfo.url}/api`, { signal: AbortSignal.timeout(5000) });
+            const response = await fetch(`${serverInfo.url}/api/status`, {
+                headers: { Authorization: `token ${serverInfo.token}` },
+                signal: AbortSignal.timeout(5000)
+            });
             return response.ok;
         } catch {
             return false;

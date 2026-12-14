@@ -170,7 +170,7 @@ suite('DeepnoteServerStarter', () => {
         });
 
         test('REUSES the running server when the SAME notebook URI re-requests the same environment (catches redundant respawn)', async () => {
-            // Simulate a live server: the health probe (GET {url}/api) succeeds.
+            // Simulate a live server: the health probe succeeds.
             const fetchStub = sinon.stub(globalThis, 'fetch').resolves(new Response());
 
             const first = await serverStarter.startServer(interpreter, uriA);
@@ -183,8 +183,11 @@ suite('DeepnoteServerStarter', () => {
             );
             assert.strictEqual(second, first, 'the reused server info must be returned');
             assert.isTrue(
-                fetchStub.calledOnceWith(`${first.url}/api`),
-                'reuse must be gated on a health probe of that server'
+                fetchStub.calledOnceWith(
+                    `${first.url}/api/status`,
+                    sinon.match({ headers: { Authorization: `token ${first.token}` } })
+                ),
+                'reuse must be gated on a health probe that only that server accepts'
             );
         });
 

@@ -915,6 +915,22 @@ suite(`Notebook Controller`, function () {
 
                 verify(serviceContainer.tryGet<IDeepnoteKernelAutoSelector>(IDeepnoteKernelAutoSelector)).once();
             });
+
+            test('a kernel picked for a Deepnote notebook is announced to selection listeners', async () => {
+                when(kernelConnection.kind).thenReturn('startUsingRemoteKernelSpec');
+                const notebookMock = mock<NotebookDocument>();
+                when(notebookMock.notebookType).thenReturn('deepnote');
+                when(notebookMock.uri).thenReturn(Uri.file('/ws/remote.deepnote'));
+                const notebook = instance(notebookMock);
+                const controller = createControllerForGate();
+                const listener = sinon.spy();
+                controller.onNotebookControllerSelectionChanged(listener);
+
+                onDidChangeSelectedNotebooks.fire({ notebook, selected: true });
+                await clock.runAllAsync();
+
+                sinon.assert.calledOnceWithExactly(listener, { controller, notebook, selected: true });
+            });
         });
 
         suite('execute_notebook telemetry', () => {

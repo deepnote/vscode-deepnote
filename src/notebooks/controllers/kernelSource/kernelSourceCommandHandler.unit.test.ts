@@ -1,16 +1,11 @@
 import { assert } from 'chai';
 import * as sinon from 'sinon';
 import { anything, deepEqual, instance, mock, reset, verify, when } from 'ts-mockito';
-import { NotebookDocument, NotebookEditor } from 'vscode';
+import { NotebookController, NotebookDocument, NotebookEditor } from 'vscode';
 import { mockedVSCodeNamespaces } from '../../../test/vscode-mock';
 import { IJupyterServerProviderRegistry } from '../../../kernels/jupyter/types';
 import { DEEPNOTE_NOTEBOOK_TYPE } from '../../../kernels/deepnote/types';
-import {
-    IKernelDependencyService,
-    IKernelFinder,
-    KernelConnectionMetadata,
-    RemoteKernelConnectionMetadata
-} from '../../../kernels/types';
+import { IKernelDependencyService, IKernelFinder, RemoteKernelSpecConnectionMetadata } from '../../../kernels/types';
 import { JupyterServerCollection } from '../../../api';
 import { Commands, JVSC_EXTENSION_ID, UserJupyterServerPickerProviderId } from '../../../platform/common/constants';
 import { ServiceContainer } from '../../../platform/ioc/container';
@@ -25,7 +20,12 @@ suite('KernelSourceCommandHandler - connect to existing Jupyter server', () => {
         extensionId: JVSC_EXTENSION_ID,
         label: 'Existing Jupyter Server'
     } as JupyterServerCollection;
-    const kernel = { kind: 'remoteJupyter', id: 'remote-kernel' } as unknown as KernelConnectionMetadata;
+    const kernel = RemoteKernelSpecConnectionMetadata.create({
+        id: 'remote-kernel',
+        baseUrl: 'http://127.0.0.1:8888/',
+        kernelSpec: { argv: [], display_name: 'Python 3', executable: 'python', name: 'python3', language: 'python' },
+        serverProviderHandle: { extensionId: JVSC_EXTENSION_ID, id: UserJupyterServerPickerProviderId, handle: 'h' }
+    });
 
     let commandCallback: () => Promise<void>;
     let controllerRegistration: IControllerRegistration;
@@ -100,16 +100,16 @@ suite('KernelSourceCommandHandler - connect to existing Jupyter server', () => {
     test('runs the user URL remote flow for the active Deepnote notebook and selects the resulting controller', async () => {
         const notebook = notebookOfType(DEEPNOTE_NOTEBOOK_TYPE);
         const editor = activeEditorFor(notebook);
-        const controller = {
-            id: CONTROLLER_ID,
-            viewType: DEEPNOTE_NOTEBOOK_TYPE,
-            connection: kernel,
-            controller: { id: CONTROLLER_ID, updateNotebookAffinity: () => undefined }
-        } as unknown as IVSCodeNotebookController;
-        when(selectorMock.selectRemoteKernel(notebook, anything())).thenResolve(
-            kernel as RemoteKernelConnectionMetadata
-        );
-        when(controllerRegistrationMock.addOrUpdate(kernel, anything())).thenReturn([controller]);
+        const notebookControllerMock = mock<NotebookController>();
+        when(notebookControllerMock.id).thenReturn(CONTROLLER_ID);
+        const controllerMock = mock<IVSCodeNotebookController>();
+        when(controllerMock.viewType).thenReturn(DEEPNOTE_NOTEBOOK_TYPE);
+        when(controllerMock.connection).thenReturn(kernel);
+        when(controllerMock.controller).thenReturn(instance(notebookControllerMock));
+        when(selectorMock.selectRemoteKernel(notebook, anything())).thenResolve(kernel);
+        when(controllerRegistrationMock.addOrUpdate(kernel, deepEqual([DEEPNOTE_NOTEBOOK_TYPE]))).thenReturn([
+            instance(controllerMock)
+        ]);
 
         await commandCallback();
 

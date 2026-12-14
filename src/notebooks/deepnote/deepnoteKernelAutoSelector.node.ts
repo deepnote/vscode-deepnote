@@ -714,6 +714,16 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
             return;
         }
 
+        // The editor lookup is async, so the user can pick a remote kernel while it runs. Re-read the
+        // flag here: selecting the Deepnote controller now would silently undo that choice.
+        if (this.notebooksWithRemoteKernelSelected.has(getNotebookKey(notebook.uri))) {
+            logger.info(
+                `${getDisplayPath(notebook.uri)} switched to another kernel while locating its editor; not re-selecting the Deepnote one`
+            );
+
+            return;
+        }
+
         await commands.executeCommand('notebook.selectKernel', {
             notebookEditor,
             id: controller.connection.id,

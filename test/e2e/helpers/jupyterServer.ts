@@ -49,19 +49,36 @@ async function findFreePort(): Promise<number> {
     });
 }
 
+/**
+ * Whether the process is gone. `exitCode` stays `null` when a process is killed by a signal, so a check on
+ * it alone treats a SIGTERMed server as still running and then waits forever for an `exit` that already fired.
+ */
+function hasExited(child: ChildProcess): boolean {
+    return child.exitCode !== null || child.signalCode !== null;
+}
+
 async function waitForServer(url: string, token: string, child: ChildProcess): Promise<void> {
     const deadline = Date.now() + READY_TIMEOUT;
     while (Date.now() < deadline) {
-        if (child.exitCode !== null) {
-            throw new Error(`Jupyter server exited early with code ${child.exitCode}`);
+        if (hasExited(child)) {
+            throw new Error(`Jupyter server exited early with code ${child.exitCode} (signal ${child.signalCode})`);
         }
+        // A server that accepts the connection but never sends headers would otherwise block the loop past
+        // the deadline, so each request only gets the readiness budget that is left.
+        const abort = new AbortController();
+        const abortTimer = setTimeout(() => abort.abort(), Math.max(0, deadline - Date.now()));
         try {
-            const response = await fetch(`${url}api/status`, { headers: { Authorization: `token ${token}` } });
+            const response = await fetch(`${url}api/status`, {
+                headers: { Authorization: `token ${token}` },
+                signal: abort.signal
+            });
             if (response.ok) {
                 return;
             }
         } catch {
-            // Not listening yet.
+            // Not listening yet, or the readiness budget ran out mid-request.
+        } finally {
+            clearTimeout(abortTimer);
         }
         await new Promise((resolve) => setTimeout(resolve, READY_POLL_INTERVAL));
     }
@@ -92,7 +109,7 @@ export async function startLocalJupyterServer(): Promise<LocalJupyterServer> {
     );
 
     const dispose = async () => {
-        if (child.exitCode === null) {
+        if (!hasExited(child)) {
             const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
             child.kill('SIGTERM');
             const timer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT);

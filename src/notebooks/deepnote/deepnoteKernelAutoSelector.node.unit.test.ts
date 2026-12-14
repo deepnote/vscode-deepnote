@@ -787,6 +787,23 @@ suite('DeepnoteKernelAutoSelector - rebuildController', () => {
             verify(mockedVSCodeNamespaces.commands.executeCommand('notebook.selectKernel', anything())).never();
         });
 
+        test('does not select the Deepnote controller when a remote kernel is picked during the editor lookup', async () => {
+            const remoteController = createControllerWithKind('startUsingRemoteKernelSpec');
+            sandbox.stub(selector as any, 'findNotebookEditor').callsFake(async () => {
+                notifySelection(remoteController, true);
+
+                return { notebook: mockNotebook } as NotebookEditor;
+            });
+
+            await selector.ensureControllerSelectedForNotebook(
+                mockNotebook,
+                createControllerWithKind('startUsingDeepnoteKernel'),
+                instance(mockCancellationToken)
+            );
+
+            verify(mockedVSCodeNamespaces.commands.executeCommand('notebook.selectKernel', anything())).never();
+        });
+
         test('forces the Deepnote controller again once it is picked again', async () => {
             notifySelection(createControllerWithKind('startUsingRemoteKernelSpec'), true);
             notifySelection(createControllerWithKind('startUsingDeepnoteKernel'), true);

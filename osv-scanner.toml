@@ -2,14 +2,29 @@
 # Mirrors .nsprc (better-npm-audit), which holds the full assessment: keep both in sync.
 
 [[IgnoredVulns]]
+id = "GHSA-2xp8-p559-r942"
+ignoreUntil = 2027-01-06
+reason = "CVE-2026-141400 (css-what): parser stack overflow on deeply nested selectors; dev-only 6.1.0 under vsce's cheerio and node-html-parser, fed constant selectors; fix only in the ESM-only 8.1.0. See .nsprc."
+
+[[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
 ignoreUntil = 2027-01-06
 reason = "CVE-2026-118773 (glob): dev-only 10.5.0 copies under mocha and the unused rimraf; mocha passes no signal; no 10.x fix. See .nsprc."
 
 [[IgnoredVulns]]
+id = "GHSA-4x64-245j-54h4"
+ignoreUntil = 2027-01-06
+reason = "CVE-2026-141401 (css-what): stringify() re-emits raw delimiters; dev-only 6.1.0 whose consumers never call stringify(); fix only in 8.1.0. See .nsprc."
+
+[[IgnoredVulns]]
 id = "GHSA-848j-6mx2-7j84"
 ignoreUntil = 2027-01-06
 reason = "CVE-2025-14505 (elliptic): dev-only, via node-stdlib-browser; no patched release. See .nsprc."
+
+[[IgnoredVulns]]
+id = "GHSA-9j36-46c5-8qff"
+ignoreUntil = 2027-01-06
+reason = "CVE-2026-141399 (css-what): stringify() stack overflow on deep ASTs; dev-only 6.1.0 whose consumers never call stringify(); fix only in 8.1.0. See .nsprc."
 
 [[IgnoredVulns]]
 id = "GHSA-c6wh-w8c3-cv3g"

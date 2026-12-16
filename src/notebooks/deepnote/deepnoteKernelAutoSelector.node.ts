@@ -567,7 +567,7 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
             serverProviderHandle,
             {
                 baseUrl: serverInfo.url,
-                token: serverInfo.token || '',
+                token: serverInfo.token,
                 displayName,
                 authorizationHeader: {}
             },

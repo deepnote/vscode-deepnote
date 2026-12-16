@@ -21,6 +21,7 @@ import { sleep } from '../../platform/common/utils/async';
 import { generateUuid } from '../../platform/common/uuid';
 import { DeepnoteServerStartupError } from '../../platform/errors/deepnoteKernelErrors';
 import { getFilePath } from '../../platform/common/platform/fs-paths.node';
+import { resolveArtifactsRoot } from '../../platform/deepnote/deepnoteServerUtils.node';
 import { logger } from '../../platform/logging';
 import { IUserpodApiEndpoints } from '../../platform/notebooks/deepnote/types';
 import { PythonEnvironment } from '../../platform/pythonEnvironments/info';
@@ -211,6 +212,8 @@ export class DeepnoteServerStarter implements IDeepnoteServerStarter, IExtension
             endpoint: this.userpodApiEndpoints,
             extraEnv
         });
+        // The app preview reads stored DataFrames from the same root, and the toolkit refuses a relative one.
+        extraEnv['DEEPNOTE_ARTIFACTS_ROOT'] = resolveArtifactsRoot(path.dirname(deepnoteFileUri.fsPath));
 
         // Initialize output tracking for error reporting
         this.serverOutputByFile.set(fileKey, { stdout: '', stderr: '' });
@@ -299,11 +302,15 @@ export class DeepnoteServerStarter implements IDeepnoteServerStarter, IExtension
     }
 
     /**
-     * Check if a server is still running by probing its /api endpoint.
+     * Check if a server is still running by probing an endpoint that needs its token: another notebook's server may
+     * have taken over the port.
      */
     private async isServerRunning(serverInfo: DeepnoteServerInfo): Promise<boolean> {
         try {
-            const response = await fetch(`${serverInfo.url}/api`, { signal: AbortSignal.timeout(5000) });
+            const response = await fetch(`${serverInfo.url}/api/status`, {
+                headers: { Authorization: `token ${serverInfo.token}` },
+                signal: AbortSignal.timeout(5000)
+            });
             return response.ok;
         } catch {
             return false;

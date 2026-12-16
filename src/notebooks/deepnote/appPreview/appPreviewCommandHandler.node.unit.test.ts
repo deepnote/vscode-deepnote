@@ -14,6 +14,7 @@ import * as path from '../../../platform/vscode-path/path';
 import { stubWorkspaceFsOnDisk } from '../../../test/mocks/vscodeFs';
 import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../../test/vscode-mock';
 import { serializeProjectFile } from '../deepnoteTestHelpers';
+import type { DeepnoteTokenReply } from './appClientTypes';
 import { AppPreviewCommandHandler } from './appPreviewCommandHandler.node';
 import { AppPreviewSession } from './appPreviewSession.node';
 import type { IAppPreviewRunner } from './types';
@@ -46,7 +47,7 @@ suite('AppPreviewCommandHandler', () => {
         return response.text();
     }
 
-    async function requestToken(): Promise<{ token: string; projectId?: string }> {
+    async function requestToken(): Promise<DeepnoteTokenReply> {
         const url = serverUrl();
         const response = await fetch(`${url}__deepnote/api-token`, {
             method: 'POST',
@@ -54,7 +55,7 @@ suite('AppPreviewCommandHandler', () => {
         });
         assert.strictEqual(response.status, 200);
 
-        return (await response.json()) as { token: string; projectId?: string };
+        return (await response.json()) as DeepnoteTokenReply;
     }
 
     setup(async () => {
@@ -74,9 +75,9 @@ suite('AppPreviewCommandHandler', () => {
             path.join(appFolder, 'index.html'),
             `<h1>app</h1><script src="${HOSTED}"></script>`
         );
-        const extensionResources = path.join(tmp, 'extension', 'resources', 'appPreview');
-        await fs.promises.mkdir(extensionResources, { recursive: true });
-        await fs.promises.writeFile(path.join(extensionResources, 'v1.js'), '/* client */');
+        const appClientFolder = path.join(tmp, 'extension', 'dist', 'appPreview');
+        await fs.promises.mkdir(appClientFolder, { recursive: true });
+        await fs.promises.writeFile(path.join(appClientFolder, 'v1.js'), '/* client */');
 
         const workspaceFolder: WorkspaceFolder = { uri: Uri.file(tmp), name: 'tmp', index: 0 };
         when(mockedVSCodeNamespaces.workspace.workspaceFolders).thenReturn([workspaceFolder]);
@@ -225,7 +226,7 @@ suite('AppPreviewCommandHandler', () => {
         );
         await previewApp(Uri.file(appFolder));
         const server = serverUrl();
-        assert.notProperty(await requestToken(), 'projectId');
+        assert.isNull((await requestToken()).projectId);
 
         await fs.promises.writeFile(path.join(tmp, 'project', 'analysis.deepnote'), serializeProjectFile('p-added'));
         await previewApp(Uri.file(appFolder));

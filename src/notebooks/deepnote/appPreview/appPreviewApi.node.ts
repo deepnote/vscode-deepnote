@@ -1,3 +1,4 @@
+import type { DeepnoteAppData, DeepnoteDataframePage } from '@deepnote/app-client';
 import { getInputBlockValueOverrideValidationError, isInputBlock, type DeepnoteFile } from '@deepnote/blocks';
 // TODO: Import from `@deepnote/cloud` once it exports the API's generated types. The mock package is only a
 // devDependency, which is fine for a type-only import because the build erases it.
@@ -13,6 +14,7 @@ import { isObject } from '../../../platform/common/utils/sysTypes';
 import { generateUuid } from '../../../platform/common/uuid';
 import type { DeepnoteNotebook } from '../../../platform/deepnote/deepnoteTypes';
 import { logger } from '../../../platform/logging';
+import type { DeepnoteCreateRunResponse, DeepnoteNotebookResponse, DeepnoteRunResponse } from './appClientTypes';
 import type { AppPreviewRunFiles } from './appPreviewRunFiles.node';
 import type { AppPreviewProject } from './appPreviewSession.node';
 import { blocksInNotebookOrder, toNotebookInputs, type WorkspaceNotebook } from './appPreviewWorkspace.node';
@@ -48,6 +50,8 @@ export const PREVIEW_STOPPED_MESSAGE = 'The app preview has stopped';
 export const INTERNAL_ERROR_MESSAGE = 'Internal server error';
 
 type AppViewerNotebook = operations['getNotebook']['responses'][200]['content']['application/json']['notebook'];
+type CreatedRunBody = operations['createRun']['responses'][202]['content']['application/json'];
+type RunBody = operations['getRun']['responses'][200]['content']['application/json'];
 
 const MAX_DATAFRAME_PAGE_SIZE = 1000;
 
@@ -251,7 +255,7 @@ export function createAppPreviewApi(options: AppPreviewApiOptions): AppPreviewAp
 
             return;
         }
-        res.json({ notebook: toAppViewerNotebook(found) });
+        res.json({ notebook: toAppViewerNotebook(found) } satisfies DeepnoteNotebookResponse);
     });
     router.get('/notebooks/:notebookId/app-data', async (req: Request<{ notebookId: string }>, res: Response) => {
         const { notebookId } = req.params;
@@ -261,7 +265,8 @@ export function createAppPreviewApi(options: AppPreviewApiOptions): AppPreviewAp
             return;
         }
         const file = await options.runFiles.readLatest(notebookId);
-        if (!file) {
+        const runCreatedAt = file?.execution?.startedAt;
+        if (!file || !runCreatedAt) {
             res.status(404).json({ message: NO_RUN_RESULTS_MESSAGE });
 
             return;
@@ -276,8 +281,8 @@ export function createAppPreviewApi(options: AppPreviewApiOptions): AppPreviewAp
         res.json({
             appData,
             agentBlockSummary: firstAgentBlockSummary(blocks),
-            runCreatedAt: file.execution?.startedAt ?? null
-        });
+            runCreatedAt
+        } satisfies DeepnoteAppData);
     });
     router.post('/runs', express.json(), async (req: Request, res: Response) => {
         const parsed = createRunBodySchema.safeParse(req.body, {
@@ -324,7 +329,8 @@ export function createAppPreviewApi(options: AppPreviewApiOptions): AppPreviewAp
         // Run the revision `inputs` were checked against: runtime-core doesn't reject an input no block declares, it
         // sets it as a plain variable.
         startRun(run, { createdAt: run.createdAt, file: found.file, fileUri: found.fileUri, notebookId, inputs });
-        res.status(202).json({ runId: run.runId, status: run.status, createdAt: run.createdAt });
+        const created: CreatedRunBody = { runId: run.runId, status: run.status, createdAt: run.createdAt };
+        res.status(202).json(created satisfies DeepnoteCreateRunResponse);
     });
     router.get('/runs/:runId', async (req: Request<{ runId: string }>, res: Response) => {
         const run = runs.get(req.params.runId);
@@ -335,9 +341,10 @@ export function createAppPreviewApi(options: AppPreviewApiOptions): AppPreviewAp
         }
         const snapshotBlocks =
             run.snapshotStatus === 'available' ? toSnapshotBlocks(await options.runFiles.read(run.runId)) : null;
-        res.json({
+        const body: RunBody = {
             run: { ...run, snapshotBlocks, snapshotExpiresAt: null, snapshotContent: null, snapshotDownloadUrl: null }
-        });
+        };
+        res.json(body satisfies DeepnoteRunResponse);
     });
     router.get('/projects/:projectId/dataframes/:name', async (req: Request, res: Response) => {
         const params = dataframeParamsSchema.safeParse(req.params);
@@ -360,7 +367,8 @@ export function createAppPreviewApi(options: AppPreviewApiOptions): AppPreviewAp
         }
 
         try {
-            res.json(await readStoredDataframePage(project.folder, params.data.name, query.data));
+            const page = await readStoredDataframePage(project.folder, params.data.name, query.data);
+            res.json(page satisfies DeepnoteDataframePage);
         } catch (error) {
             if (!(error instanceof DataframePageError)) {
                 throw error;

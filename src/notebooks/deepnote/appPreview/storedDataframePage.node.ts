@@ -1,13 +1,13 @@
 import { CompressionType, compressionRegistry, RecordBatchReader } from 'apache-arrow';
 import fs, { type FileHandle } from 'fs/promises';
-import { homedir } from 'os';
 import { Uri } from 'vscode';
 import zlib from 'zlib';
 import { z } from 'zod';
 
 import { isFileNotFoundError } from '../../../platform/common/platform/errors';
+import { getFilePath } from '../../../platform/common/platform/fs-paths.node';
 import { DeepnoteAppPreview } from '../../../platform/common/utils/localize';
-import { getEnvironmentVariable } from '../../../platform/common/utils/platform.node';
+import { resolveArtifactsRoot } from '../../../platform/deepnote/deepnoteServerUtils.node';
 import { describeColumn, encodeRows } from './dataframeEncoding.node';
 import {
     DATAFRAME_NAME_PATTERN,
@@ -45,26 +45,6 @@ function decompressZstd(bytes: Uint8Array): Uint8Array {
     }
 
     return zlib.zstdDecompressSync(bytes);
-}
-
-/**
- * Falls back to `$HOME/work` because deepnote-toolkit 2.9.1 stores frames there when nothing sets its notebook root,
- * and the extension's servers set none. Drop the fallback once the toolkit reads a storage root the extension sets.
- * HOME comes first, as in the toolkit, because Node's homedir() reads USERPROFILE on Windows.
- */
-async function frameDirectory(projectFolder: Uri, name: string): Promise<Uri> {
-    const inProject = Uri.joinPath(projectFolder, DATAFRAMES_DIRECTORY, name);
-    try {
-        await fs.stat(Uri.joinPath(inProject, MANIFEST_FILE).fsPath);
-
-        return inProject;
-    } catch (error) {
-        if (!isFileNotFoundError(error)) {
-            throw error;
-        }
-    }
-
-    return Uri.joinPath(Uri.file(getEnvironmentVariable('HOME') || homedir()), 'work', DATAFRAMES_DIRECTORY, name);
 }
 
 function notFound(): DataframePageError {
@@ -173,8 +153,8 @@ function refuseLz4(): never {
 }
 
 /**
- * Reads one page of the dataframe that deepnote-toolkit's `store_dataframe` stored under `name` in `projectFolder`, or,
- * when that folder holds no manifest for `name`, in `$HOME/work`, where the toolkit stores frames by default:
+ * Reads one page of the dataframe that deepnote-toolkit's `store_dataframe` stored under `name` for the project in
+ * `projectFolder`, under the root the extension's servers give the toolkit (see {@link resolveArtifactsRoot}):
  * `deepnote_dataframes/<name>/manifest.json` names an Arrow IPC file beside it, of which only the record batches the
  * page overlaps are decoded. Throws a {@link DataframePageError}: 400 for a `pageIndex` past the last page, 404 for a
  * `name` outside {@link DATAFRAME_NAME_PATTERN} or a missing or invalid manifest or frame file, and 422 for a frame or
@@ -192,7 +172,11 @@ export async function readStoredDataframePage(
     compressionRegistry.set(CompressionType.ZSTD, { decode: decompressZstd });
     compressionRegistry.set(CompressionType.LZ4_FRAME, { decode: refuseLz4 });
 
-    const directory = await frameDirectory(projectFolder, name);
+    const directory = Uri.joinPath(
+        Uri.file(resolveArtifactsRoot(getFilePath(projectFolder))),
+        DATAFRAMES_DIRECTORY,
+        name
+    );
     // A newer store may have replaced the frame, deleting its file, between reading the manifest and opening the file.
     const found = (await readCurrentFrame(directory, page)) ?? (await readCurrentFrame(directory, page));
     if (!found) {

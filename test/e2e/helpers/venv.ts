@@ -7,11 +7,7 @@ import { PREBAKED_VENV_DIR_NAME } from './constants';
 
 const REPO_ROOT = process.cwd();
 
-/**
- * `set_notebook_path` drops every `sys.path` entry under the toolkit's notebook root (`$HOME/work`
- * unconfigured), so the venv has to sit outside it. The basename identifies the venv in the
- * interpreter quick pick, so it stays PREBAKED_VENV_DIR_NAME.
- */
+/** The basename identifies the venv in the interpreter quick pick, so it stays PREBAKED_VENV_DIR_NAME. */
 const VENV_DIR = process.env.DEEPNOTE_E2E_VENV_DIR
     ? path.resolve(process.env.DEEPNOTE_E2E_VENV_DIR)
     : path.join(REPO_ROOT, PREBAKED_VENV_DIR_NAME);

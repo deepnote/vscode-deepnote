@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Own notebook fixture</title>
+        <script src="https://deepnote.com/static/app-client/v1.js"></script>
+    </head>
+    <body>
+        <p id="inputs">inputs(): pending</p>
+        <script>
+            const report = document.getElementById('inputs');
+            window.Deepnote.connect()
+                .notebook()
+                .inputs()
+                .then(
+                    (inputs) => (report.textContent = `inputs() resolved: ${JSON.stringify(inputs)}`),
+                    (error) => (report.textContent = `inputs() rejected: ${error.message}`)
+                );
+        </script>
+    </body>
+</html>

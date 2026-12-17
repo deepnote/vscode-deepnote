@@ -85,10 +85,10 @@ export class DeepnoteServerProvider
         for (const [handle, info] of this.servers.entries()) {
             servers.push({
                 id: handle,
-                label: `Deepnote Toolkit (jupyter:${info.jupyterPort}, lsp:${info.lspPort})`,
+                label: `Deepnote Toolkit (jupyter:${info.jupyterPort})`,
                 connectionInformation: {
                     baseUrl: Uri.parse(info.url),
-                    token: info.token || ''
+                    token: info.token
                 }
             });
         }
@@ -112,7 +112,7 @@ export class DeepnoteServerProvider
             label: server.label,
             connectionInformation: {
                 baseUrl: Uri.parse(serverInfo.url),
-                token: serverInfo.token || ''
+                token: serverInfo.token
             }
         };
     }

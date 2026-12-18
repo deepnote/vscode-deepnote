@@ -20,5 +20,5 @@ fonttools>=4.69.1
 jupyter-server>=2.21.1
 jupyter-core>=5.9.1
 ipython>=9.19.1
-urllib3>=2.8.0
+urllib3>=2.8.1
 jupyterlab>=4.7.0

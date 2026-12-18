@@ -38,6 +38,7 @@ import { venvPython } from '../../helpers/venv';
 const FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview');
 const RUNS_FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-runs');
 const APP_DATA_FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-app-data');
+const OWN_NOTEBOOK_FIXTURE_APP = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-own-notebook');
 const DATAFRAMES_FIXTURE = path.resolve(process.cwd(), 'test', 'e2e', 'fixtures', 'app-preview-dataframes');
 const INPUTS_NOTEBOOK_FIXTURE = 'app-preview-inputs.deepnote';
 const RUNS_NOTEBOOK_FIXTURES = ['app-preview-runs.deepnote', 'app-preview-runs-init.deepnote'];
@@ -47,6 +48,7 @@ const SYNCED_TITLE = 'Synced fixture';
 const RELOAD_TITLE = 'Reload fixture';
 const REUSE_TITLE = 'Reuse fixture';
 const INPUTS_TITLE = 'Inputs fixture';
+const OWN_NOTEBOOK_TITLE = 'Own notebook fixture';
 const RUNS_TITLE = 'Runs fixture';
 const APP_DATA_TITLE = 'App data fixture';
 const DATAFRAMES_APP = 'app';
@@ -93,7 +95,6 @@ const NOTEBOOK_INPUTS = [
     }
 ];
 
-// The frame is stored in the developer's own home folder on a local run, so under a name no notebook of theirs uses.
 const FRAME_NAME = 'app_preview_e2e_customers';
 const FRAME_FILE = '3f2b8c1e-6d4a-4e9b-9a7c-0d5e1f2a3b4c.arrow';
 const STORE_FRAME_SCRIPT = path.join(DATAFRAMES_FIXTURE, 'store_frame.py');
@@ -356,35 +357,11 @@ async function closeAllEditors(): Promise<void> {
     );
 }
 
-/**
- * Stores the fixture frame with the venv's deepnote-toolkit, which puts it under `$HOME/work`, as it does for a
- * notebook on the extension's servers. Returns the function that removes the frame and the folders the store created.
- */
-function storeFrameWithToolkit(): () => void {
-    const work = path.join(process.env.HOME || os.homedir(), 'work');
-    const frames = path.join(work, 'deepnote_dataframes');
-    const created = [frames, work].filter((folder) => !fs.existsSync(folder));
-    const removeFrame = () => {
-        fs.rmSync(path.join(frames, FRAME_NAME), { recursive: true, force: true });
-        // Only while empty: a kernel of another test may have written to them since.
-        for (const folder of created.filter((candidate) => fs.existsSync(candidate))) {
-            try {
-                fs.rmdirSync(folder);
-            } catch (error) {
-                console.warn(`[deepnote-e2e] kept ${folder}:`, error);
-            }
-        }
-    };
-    try {
-        execFileSync(venvPython(), ['-I', STORE_FRAME_SCRIPT, path.join(DATAFRAMES_FIXTURE, FRAME_FILE), FRAME_NAME], {
-            timeout: STORE_FRAME_TIMEOUT
-        });
-    } catch (error) {
-        removeFrame();
-        throw error;
-    }
-
-    return removeFrame;
+function storeFrameWithToolkit(projectDir: string): void {
+    execFileSync(venvPython(), ['-I', STORE_FRAME_SCRIPT, path.join(DATAFRAMES_FIXTURE, FRAME_FILE), FRAME_NAME], {
+        env: { ...process.env, DEEPNOTE_ARTIFACTS_ROOT: projectDir },
+        timeout: STORE_FRAME_TIMEOUT
+    });
 }
 
 describe('Deepnote: Preview App — serve a data app folder in the built-in browser', function () {
@@ -410,6 +387,14 @@ describe('Deepnote: Preview App — serve a data app folder in the built-in brow
         fs.mkdirSync(path.join(project, DATAFRAMES_APP));
         fs.copyFileSync(path.join(DATAFRAMES_FIXTURE, 'index.html'), path.join(project, DATAFRAMES_APP, 'index.html'));
         copyFixtureIntoDir(project, PROJECT_FIXTURE);
+
+        return path.basename(project);
+    }
+
+    function addOwnNotebookProject(): string {
+        const project = fs.mkdtempSync(path.join(workspaceDir, 'own-notebook-'));
+        fs.cpSync(OWN_NOTEBOOK_FIXTURE_APP, path.join(project, 'app'), { recursive: true });
+        copyFixtureIntoDir(project, INPUTS_NOTEBOOK_FIXTURE);
 
         return path.basename(project);
     }
@@ -516,6 +501,21 @@ describe('Deepnote: Preview App — serve a data app folder in the built-in brow
         }
     });
 
+    it("connects a page that names no notebook to its project's only notebook", async function () {
+        const screenshot = createScreenshotter(this);
+        const folder = addOwnNotebookProject();
+
+        await selectDeepnoteContextMenu(await findExplorerChildItem(folder, 'app'), 'Preview App');
+
+        const report = await onIntegratedBrowserPage(OWN_NOTEBOOK_TITLE, async () => {
+            const read = await readReport(['inputs']);
+            await screenshot('own-notebook-inputs');
+
+            return read;
+        });
+        expect(report).to.deep.equal([NOTEBOOK_INPUTS]);
+    });
+
     it("runs the workspace notebook with each run's inputs, after its init notebook, and reports its result or its error", async function () {
         const screenshot = createScreenshotter(this);
         const appDir = fs.mkdtempSync(path.join(workspaceDir, 'runs-app-'));
@@ -568,45 +568,41 @@ describe('Deepnote: Preview App — serve a data app folder in the built-in brow
         expect(Date.parse(createdAt ?? ''), `the run's createdAt, ${createdAt}`).to.be.within(startedAt, Date.now());
     });
 
-    it('pages through a dataframe deepnote-toolkit stored under $HOME/work, its default, across its record batches', async function () {
+    it('pages through a dataframe deepnote-toolkit stored in the project folder, across its record batches', async function () {
         const screenshot = createScreenshotter(this);
-        const removeFrame = storeFrameWithToolkit();
-        try {
-            const folder = addDataframesProject();
-            await selectDeepnoteContextMenu(await findExplorerChildItem(folder, DATAFRAMES_APP), 'Preview App');
+        const folder = addDataframesProject();
+        storeFrameWithToolkit(path.join(workspaceDir, folder));
+        await selectDeepnoteContextMenu(await findExplorerChildItem(folder, DATAFRAMES_APP), 'Preview App');
 
-            await onIntegratedBrowserPage(DATAFRAMES_TITLE, async () => {
-                const driver = VSBrowser.instance.driver;
-                const clickButton = (id: string) => driver.findElement(By.id(id)).click();
-                const ids = (page: DataframeSitePage) => page.rows.map(([id]) => id);
+        await onIntegratedBrowserPage(DATAFRAMES_TITLE, async () => {
+            const driver = VSBrowser.instance.driver;
+            const clickButton = (id: string) => driver.findElement(By.id(id)).click();
+            const ids = (page: DataframeSitePage) => page.rows.map(([id]) => id);
 
-                const first = await readDataframePage('Page 1 of 20,000');
-                expect(first.summary).to.include('200,000 rows · 7 columns');
-                expect(first.rows[0]).to.deep.equal(FIRST_ROW);
-                expect(ids(first)).to.deep.equal(consecutiveIds(0, 10));
-                await screenshot('first-page');
+            const first = await readDataframePage('Page 1 of 20,000');
+            expect(first.summary).to.include('200,000 rows · 7 columns');
+            expect(first.rows[0]).to.deep.equal(FIRST_ROW);
+            expect(ids(first)).to.deep.equal(consecutiveIds(0, 10));
+            await screenshot('first-page');
 
-                await clickButton('next');
-                expect(ids(await readDataframePage('Page 2 of 20,000'))).to.deep.equal(consecutiveIds(10, 10));
-                await screenshot('next-page');
+            await clickButton('next');
+            expect(ids(await readDataframePage('Page 2 of 20,000'))).to.deep.equal(consecutiveIds(10, 10));
+            await screenshot('next-page');
 
-                // deepnote-toolkit caps a record batch at 65,536 rows, so rows 65,530 to 65,539 straddle two batches.
-                const pageNumber = driver.findElement(By.id('page-number'));
-                await pageNumber.clear();
-                await pageNumber.sendKeys('6554');
-                await clickButton('go');
-                expect(ids(await readDataframePage('Page 6,554 of 20,000'))).to.deep.equal(consecutiveIds(65_530, 10));
-                await screenshot('across-record-batches');
+            // deepnote-toolkit caps a record batch at 65,536 rows, so rows 65,530 to 65,539 straddle two batches.
+            const pageNumber = driver.findElement(By.id('page-number'));
+            await pageNumber.clear();
+            await pageNumber.sendKeys('6554');
+            await clickButton('go');
+            expect(ids(await readDataframePage('Page 6,554 of 20,000'))).to.deep.equal(consecutiveIds(65_530, 10));
+            await screenshot('across-record-batches');
 
-                await clickButton('last');
-                const last = await readDataframePage('Page 20,000 of 20,000');
-                expect(last.rows.at(-1)).to.deep.equal(LAST_ROW);
-                expect(last.isNextDisabled).to.equal(true);
-                await screenshot('last-page');
-            });
-        } finally {
-            removeFrame();
-        }
+            await clickButton('last');
+            const last = await readDataframePage('Page 20,000 of 20,000');
+            expect(last.rows.at(-1)).to.deep.equal(LAST_ROW);
+            expect(last.isNextDisabled).to.equal(true);
+            await screenshot('last-page');
+        });
     });
 
     it('switches to the open tab and reloads it when the same folder is previewed again', async function () {

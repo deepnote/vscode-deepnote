@@ -71,7 +71,7 @@ suite('readStoredDataframePage', () => {
         projectFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'deepnote-stored-dataframe-'));
         home = fs.mkdtempSync(path.join(os.tmpdir(), 'deepnote-stored-dataframe-home-'));
         getEnvironmentVariable = sinon.stub(platformUtils, 'getEnvironmentVariable').callThrough();
-        getEnvironmentVariable.withArgs('HOME').returns(home);
+        getEnvironmentVariable.withArgs('DEEPNOTE_ARTIFACTS_ROOT').returns(undefined);
     });
 
     teardown(() => {
@@ -85,9 +85,9 @@ suite('readStoredDataframePage', () => {
         return path.join(projectFolder, 'deepnote_dataframes', name);
     }
 
-    function moveFramesToHome(): void {
-        fs.mkdirSync(path.join(home, 'work'));
-        fs.renameSync(path.join(projectFolder, 'deepnote_dataframes'), path.join(home, 'work', 'deepnote_dataframes'));
+    function moveFramesTo(root: string): void {
+        fs.mkdirSync(root, { recursive: true });
+        fs.renameSync(path.join(projectFolder, 'deepnote_dataframes'), path.join(root, 'deepnote_dataframes'));
     }
 
     function writeManifest(name: string, manifest: unknown): void {
@@ -351,47 +351,30 @@ suite('readStoredDataframePage', () => {
             });
         }
 
-        test('reads a frame stored under $HOME/work when the project folder has none under its name', async () => {
-            writeFrame('frame', [numbers(1, 2)]);
-            moveFramesToHome();
-
-            const page = await read('frame');
-
-            assert.deepStrictEqual([page.referenceId, page.rows], [REFERENCE_ID, [[1], [2]]]);
-        });
-
-        test('reads a frame stored under the home folder Node reports when HOME is unset, as it usually is on Windows', async () => {
-            getEnvironmentVariable.withArgs('HOME').returns(undefined);
+        test('answers 404 for a frame that only $HOME/work holds, where the toolkit stores frames by default', async () => {
+            getEnvironmentVariable.withArgs('HOME').returns(home);
             sinon.stub(os, 'homedir').returns(home);
-            // The reader's named import of homedir follows os.homedir only once synced, here and after the restore.
             syncBuiltinESMExports();
-            writeFrame('frame', [numbers(1, 2)]);
-            moveFramesToHome();
-
-            const page = await read('frame');
-
-            assert.deepStrictEqual([page.referenceId, page.rows], [REFERENCE_ID, [[1], [2]]]);
-        });
-
-        test("reads the project folder's frame over one of the same name under $HOME/work", async () => {
-            writeFrame('frame', [numbers(1)], { referenceId: OTHER_REFERENCE_ID });
-            moveFramesToHome();
-            writeFrame('frame', [numbers(2)]);
-
-            const page = await read('frame');
-
-            assert.deepStrictEqual([page.referenceId, page.rows], [REFERENCE_ID, [[2]]]);
-        });
-
-        test('answers 404 for an invalid manifest in the project folder, even when $HOME/work has the frame', async () => {
             writeFrame('frame', [numbers(1)]);
-            moveFramesToHome();
-            writeManifest('frame', '{"file":');
+            moveFramesTo(path.join(home, 'work'));
 
             assert.deepStrictEqual(await rejection(read('frame')), {
                 status: 404,
                 message: DATAFRAME_NOT_FOUND_MESSAGE
             });
+        });
+
+        test("reads a frame under the editor's DEEPNOTE_ARTIFACTS_ROOT, expanding a leading ~ to the home folder", async () => {
+            getEnvironmentVariable.withArgs('DEEPNOTE_ARTIFACTS_ROOT').returns('~/frames');
+            sinon.stub(os, 'homedir').returns(home);
+            // untildify's named import of homedir follows os.homedir only once synced, here and after the restore.
+            syncBuiltinESMExports();
+            writeFrame('frame', [numbers(1, 2)]);
+            moveFramesTo(path.join(home, 'frames'));
+
+            const page = await read('frame');
+
+            assert.deepStrictEqual([page.referenceId, page.rows], [REFERENCE_ID, [[1], [2]]]);
         });
 
         test('answers 404 for a name that is not a single safe path segment', async () => {

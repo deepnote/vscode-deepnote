@@ -149,15 +149,19 @@ suite('DeepnoteInitNotebookRunner', () => {
      * Build an IKernel whose `.notebook` points at the given file URI. Each kernel is a
      * DISTINCT object identity, so the runner's WeakSet<IKernel> gate treats them separately.
      */
-    function makeKernel(fileName: string, opts?: { notebookType?: string; projectId?: string }): IKernel {
+    function makeKernel(
+        fileName: string,
+        opts?: { notebookType?: string; projectId?: string; connectionKind?: string }
+    ): IKernel {
         const uri = Uri.file(`${DIR_PATH}/${fileName}`);
         const notebook = {
             uri,
             notebookType: opts?.notebookType ?? 'deepnote',
             metadata: { deepnoteProjectId: opts?.projectId ?? PROJECT_ID, deepnoteNotebookId: MAIN_NOTEBOOK_ID }
         } as unknown as NotebookDocument;
+        const kernelConnectionMetadata = { kind: opts?.connectionKind ?? 'startUsingDeepnoteKernel' };
 
-        return { notebook } as unknown as IKernel;
+        return { notebook, kernelConnectionMetadata } as unknown as IKernel;
     }
 
     setup(() => {
@@ -329,6 +333,18 @@ suite('DeepnoteInitNotebookRunner', () => {
 
         assert.strictEqual(executeHiddenSpy.callCount, 0, 'a non-deepnote kernel must not trigger init');
         assert.strictEqual(readDirectoryCount, 0, 'a non-deepnote kernel must not even scan for siblings');
+    });
+
+    test('kernel on a remote Jupyter server is ignored: init code is not run there', async () => {
+        putFile(MAIN_FILE_NAME, makeMainProjectEntry(PROJECT_ID, INIT_NOTEBOOK_ID));
+        putFile(SIBLING_INIT_FILE_NAME, makeNotebookFile(PROJECT_ID, INIT_NOTEBOOK_ID, [SIBLING_INIT_CODE]));
+
+        const kernel = makeKernel(MAIN_FILE_NAME, { connectionKind: 'startUsingRemoteKernelSpec' });
+        onDidStartKernel.fire(kernel);
+        await settle();
+
+        assert.strictEqual(executeHiddenSpy.callCount, 0, 'a remote kernel must not run the init notebook');
+        assert.strictEqual(readDirectoryCount, 0, 'a remote kernel must not even scan for siblings');
     });
 
     test('closing the notebook mid-init stops remaining init blocks (close cancels the run)', async () => {

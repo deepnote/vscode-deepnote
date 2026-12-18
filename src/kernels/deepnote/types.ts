@@ -135,9 +135,7 @@ export interface IDeepnoteServerStarter {
     dispose(): Promise<void>;
 }
 
-export interface DeepnoteServerInfo extends RuntimeCoreServerInfo {
-    token?: string;
-}
+export interface DeepnoteServerInfo extends RuntimeCoreServerInfo {}
 
 export const IDeepnoteServerProvider = Symbol('IDeepnoteServerProvider');
 export interface IDeepnoteServerProvider {

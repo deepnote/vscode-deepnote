@@ -710,6 +710,10 @@ export class UserJupyterServerUriInput {
                 input.validationMessage = result.validationError;
                 return;
             }
+            // The box stays open while the server is contacted, which can be slow when it is starting up.
+            input.busy = true;
+            input.enabled = false;
+            input.prompt = DataScience.connectingToJupyterServer;
             deferred.resolve(result);
         });
         return deferred.promise;

@@ -19,13 +19,14 @@ import type { VSCodeNotebookController } from './vscodeNotebookController';
 import { DEEPNOTE_NOTEBOOK_TYPE } from '../../kernels/deepnote/types';
 
 export const InteractiveControllerIdSuffix = ' (Interactive)';
+export const DeepnoteRemoteControllerIdSuffix = ' (Deepnote remote)';
 
 export interface IVSCodeNotebookController extends IDisposable {
     readonly connection: KernelConnectionMetadata;
     readonly controller: vscode.NotebookController;
     readonly id: string;
     readonly label: string;
-    readonly viewType: typeof JupyterNotebookView | typeof InteractiveWindowView;
+    readonly viewType: typeof JupyterNotebookView | typeof InteractiveWindowView | typeof DEEPNOTE_NOTEBOOK_TYPE;
     readonly onNotebookControllerSelectionChanged: vscode.Event<{
         selected: boolean;
         notebook: vscode.NotebookDocument;

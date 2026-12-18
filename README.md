@@ -74,6 +74,10 @@ Open the Command Palette (`Cmd+Shift+P` or `Ctrl+Shift+P`) and type `Deepnote` t
 | `Notebook: Change Cell Language`                   | Change the language of the cell currently in focus                      |
 | `Deepnote: Enable Snapshots`                       | Enable snapshot mode for the current workspace                          |
 
+### Running a notebook on an existing Jupyter server
+
+A `.deepnote` notebook runs on the local Deepnote kernel by default. To run it elsewhere, open the Command Palette while the notebook is active and run `Deepnote: Connect to Existing Jupyter Server…`, enter the server URL and token, and pick a kernel on that server. Python cells run there as on any Jupyter server. Deepnote-specific blocks (SQL, inputs, integrations) need `deepnote-toolkit` installed on that server; without it, only Python cells work. The choice lasts until the window is reloaded or closed: reopening the notebook in the same window keeps the server, and a new window starts on the local Deepnote kernel again.
+
 ### Syncing with Deepnote Cloud
 
 To start, run `Deepnote: Sync a New Folder with Deepnote Cloud…` from the Command Palette or from the `…` menu of the Deepnote explorer, and choose a folder.
@@ -120,6 +124,7 @@ Run `Deepnote: Preview App` from the Command Palette, or right-click a folder in
 
 - The folder is served the way Deepnote serves a published app, from a local address. Edit a file and reload the page to see the change.
 - The page's script tag for Deepnote's client (`https://deepnote.com/static/app-client/v1.js`) loads a copy of that client bundled with the extension instead, so the preview works without network access.
+- `Deepnote.connect().notebook()` without an ID connects to the app's own notebook: the only notebook, besides the init notebook, in the folder of the `.deepnote` file nearest at or above the app folder. When that folder holds none or several, or files of more than one project, its calls reject with Deepnote's `This app has no notebook of its own. Pass the notebook ID to Deepnote.connect().notebook().` After you add the app's first `.deepnote` file, run `Deepnote: Preview App` again: reloading the page does not find it.
 - `inputs()` returns the input blocks of the notebook with that ID in the workspace's `.deepnote` files, as saved on disk, so save the notebook and reload the page to see a change. An ID that no workspace notebook has rejects with `Notebook not found`.
 - `run()` runs that notebook, as saved on disk, in a new kernel on the Deepnote server the extension runs for its `.deepnote` file: the project's init notebook first, then the notebook with the page's input values.
   - It uses the notebook's Python interpreter. Its SQL blocks use the integrations configured in VS Code, except BigQuery integrations that use Google OAuth.
@@ -130,7 +135,7 @@ Run `Deepnote: Preview App` from the Command Palette, or right-click a folder in
 - `appData()` answers from that notebook's last successful `run()`: the first JSON object the run displayed (an `application/json` output), the first agent block's answer, and when the run started. Until a run succeeds, it rejects with Deepnote's message. A copy of each notebook's last successful run is saved in the same storage and kept when the window reloads, so `appData()` still answers after a reload.
 - `dataframe(name, { pageIndex, pageSize })` pages through the frame stored under that name in `deepnote_dataframes/<name>/` in the app's project folder, the folder of the `.deepnote` file nearest at or above the app folder. Pages and values match Deepnote's, but the preview does not apply Deepnote's limits on how much one page may hold.
   - When the preview finds no project for the app folder (no `.deepnote` file at or above it, or the nearest folder with one holds files of more than one project), `dataframe()` rejects with Deepnote's `Reload the page to read dataframes.` Reloading does not change that: add or move the `.deepnote` file, then run `Deepnote: Preview App` again.
-  - The deepnote-toolkit version the extension installs does not store frames there yet: `store_dataframe(df, name)` writes them to `<home>/work/deepnote_dataframes/`, which every project shares. The preview reads a frame from there when the project folder has none under that name.
+  - `store_dataframe(df, name)` in a notebook stores the frame beside that notebook's `.deepnote` file, so `dataframe()` finds it only when that file is in the app's project folder. When VS Code's own environment sets `DEEPNOTE_ARTIFACTS_ROOT`, frames are stored and read under that folder instead, taken relative to the project folder. Frames stored by an earlier version of the extension are in `<home>/work/deepnote_dataframes/`, which the preview no longer reads: run the notebook again to store them in the project folder.
   - Reading a frame that deepnote-toolkit compressed with zstd needs an editor whose Node.js has zstd (22.15 or later).
 - Previewing needs a trusted workspace and the desktop app.
 

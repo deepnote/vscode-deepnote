@@ -1,6 +1,5 @@
 /**
- * Covers the kernel's `sys.path` and `DEEPNOTE_PROJECT_ID`: the toolkit strips the notebook's folder from `sys.path`
- * when the server is started with that variable, so the kernel gets it from the integration env endpoint instead.
+ * The toolkit exports the kernel's `DEEPNOTE_PROJECT_ID` from the server's `DEEPNOTE_RUNTIME__PROJECT_ID`.
  */
 
 import { expect } from 'chai';
@@ -24,8 +23,6 @@ const EXPECTED_OUTPUT = 'local helper imported';
 // The cell prints this label last, so once it appears the whole output has rendered.
 const PROJECT_ID_LABEL = 'DEEPNOTE_PROJECT_ID=';
 const PROJECT_ID = 'e2e-local-module-import-project';
-// Without the legacy variable in the spawn env, the toolkit's set_notebook_path fails at kernel start and logs this
-// with a traceback.
 const STARTUP_FAILURE = /Failed to set notebook path|Traceback/;
 
 describe('Deepnote E2E — import a module next to the `.deepnote` file', function () {

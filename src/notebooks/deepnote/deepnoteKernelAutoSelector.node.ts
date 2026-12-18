@@ -95,6 +95,10 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
     private readonly notebookControllers = new Map<string, IVSCodeNotebookController>();
     // Track interpreter ID for each notebook
     private readonly notebookInterpreterIds = new Map<string, string>();
+    // Notebooks where the user picked a controller that is not the Deepnote one (e.g. an existing Jupyter
+    // server). Until they pick the Deepnote controller again, it is not forced back. VS Code re-binds a
+    // reopened notebook to its last controller while that controller is registered, which sets this again.
+    private readonly notebooksWithRemoteKernelSelected = new Set<string>();
     // The install prompt is modal, and several notebooks can open at once.
     private promptedToInstallPython = false;
 
@@ -237,6 +241,9 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
         interpreter: PythonEnvironment
     ): Promise<PythonEnvironment | undefined> {
         const previous = this.notebookInterpreters.get(notebook.uri);
+
+        // Choosing an interpreter for a Deepnote notebook is an explicit request for the Deepnote kernel.
+        this.notebooksWithRemoteKernelSelected.delete(getNotebookKey(notebook.uri));
         let chosen = interpreter;
 
         for (;;) {
@@ -347,8 +354,16 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
         );
 
         // Only handle deepnote notebooks
-        if (event.notebook.notebookType !== DEEPNOTE_NOTEBOOK_TYPE) {
+        if (event.notebook.notebookType !== DEEPNOTE_NOTEBOOK_TYPE || !event.selected) {
             return;
+        }
+
+        const notebookKey = getNotebookKey(event.notebook.uri);
+
+        if (event.controller.connection.kind === 'startUsingDeepnoteKernel') {
+            this.notebooksWithRemoteKernelSelected.delete(notebookKey);
+        } else {
+            this.notebooksWithRemoteKernelSelected.add(notebookKey);
         }
     }
 
@@ -361,6 +376,7 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
         this.notebookConnectionMetadata.delete(notebookKey);
         this.notebookInterpreterIds.delete(notebookKey);
         this.notebookControllers.delete(notebookKey);
+        this.notebooksWithRemoteKernelSelected.delete(notebookKey);
 
         // The language servers are per notebook and outlive it otherwise, one pylsp process per
         // notebook ever opened. The server itself deliberately keeps running; only LSP is torn down,
@@ -551,7 +567,7 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
             serverProviderHandle,
             {
                 baseUrl: serverInfo.url,
-                token: serverInfo.token || '',
+                token: serverInfo.token,
                 displayName,
                 authorizationHeader: {}
             },
@@ -668,6 +684,12 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
     ): Promise<void> {
         Cancellation.throwIfCanceled(token);
 
+        if (this.notebooksWithRemoteKernelSelected.has(getNotebookKey(notebook.uri))) {
+            logger.info(`${getDisplayPath(notebook.uri)} uses another kernel; not re-selecting the Deepnote one`);
+
+            return;
+        }
+
         // Identity, not id: a Deepnote controller id is derived from the notebook URI, so a disposed
         // controller and the one replacing it share one. Matching on id would skip selectKernel and
         // leave the notebook bound to the dead controller.
@@ -689,6 +711,16 @@ export class DeepnoteKernelAutoSelector implements IDeepnoteKernelAutoSelector, 
             logger.warn(
                 `Could not find NotebookEditor for ${getDisplayPath(notebook.uri)}, kernel may not be selected`
             );
+            return;
+        }
+
+        // The editor lookup is async, so the user can pick a remote kernel while it runs. Re-read the
+        // flag here: selecting the Deepnote controller now would silently undo that choice.
+        if (this.notebooksWithRemoteKernelSelected.has(getNotebookKey(notebook.uri))) {
+            logger.info(
+                `${getDisplayPath(notebook.uri)} switched to another kernel while locating its editor; not re-selecting the Deepnote one`
+            );
+
             return;
         }
 

@@ -42,15 +42,15 @@ function bySortingKey(left: string, right: string): number {
     return left < right ? -1 : 1;
 }
 
-async function projectIdsIn(folder: Uri): Promise<Set<string>> {
-    const ids = new Set<string>();
+async function projectFilesIn(folder: Uri): Promise<DeepnoteFile[]> {
+    const files: DeepnoteFile[] = [];
     let entries: [string, FileType][];
     try {
         entries = await workspace.fs.readDirectory(folder);
     } catch (error) {
         logger.warn(`Could not list ${folder.fsPath} to find the app's Deepnote project`, error);
 
-        return ids;
+        return files;
     }
 
     for (const [name, type] of entries) {
@@ -60,13 +60,13 @@ async function projectIdsIn(folder: Uri): Promise<Set<string>> {
         }
 
         try {
-            ids.add((await readDeepnoteProjectFile(fileUri)).project.id);
+            files.push(await readDeepnoteProjectFile(fileUri));
         } catch (error) {
             logger.warn(`Could not read ${fileUri.fsPath} to find the app's Deepnote project`, error);
         }
     }
 
-    return ids;
+    return files;
 }
 
 function toNotebookInput(block: InputBlock): NotebookInput {
@@ -103,6 +103,21 @@ function toNotebookInput(block: InputBlock): NotebookInput {
 /** The notebook's blocks in the order Deepnote shows them, by `sortingKey`. */
 export function blocksInNotebookOrder(notebook: DeepnoteNotebook): DeepnoteBlock[] {
     return [...notebook.blocks].sort((a, b) => bySortingKey(a.sortingKey, b.sortingKey));
+}
+
+/**
+ * The ID of the app's own notebook: the only one, besides the init notebook, in the project's files directly in its
+ * folder, read from disk on every call. `null` when they hold none or several.
+ */
+export async function findAppNotebookId({ folder, id }: AppPreviewProject): Promise<string | null> {
+    const projects = (await projectFilesIn(folder)).map((file) => file.project).filter((project) => project.id === id);
+    const notebookIds = new Set(
+        projects.flatMap(({ initNotebookId, notebooks }) =>
+            notebooks.map((notebook) => notebook.id).filter((notebookId) => notebookId !== initNotebookId)
+        )
+    );
+
+    return notebookIds.size === 1 ? [...notebookIds][0] : null;
 }
 
 /**
@@ -153,7 +168,7 @@ export async function resolvePreviewProject(appFolder: Uri): Promise<AppPreviewP
     const root = workspace.getWorkspaceFolder(appFolder)?.uri ?? appFolder;
 
     for (let folder = appFolder; ; folder = dirname(folder)) {
-        const ids = await projectIdsIn(folder);
+        const ids = new Set((await projectFilesIn(folder)).map((file) => file.project.id));
         if (ids.size > 0) {
             return ids.size === 1 ? { id: [...ids][0], folder } : undefined;
         }

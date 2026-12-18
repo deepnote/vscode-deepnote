@@ -13,12 +13,12 @@ ipympl
 pillow>=13.0.0
 setuptools>=84.2.1
 zipp>=4.1.2
-tornado>=6.6
+tornado>=6.6.2
 anyio>=4.16.0
 requests>=2.34.2
 fonttools>=4.69.1
 jupyter-server>=2.21.1
 jupyter-core>=5.9.1
-ipython>=9.18.1
+ipython>=9.19.1
 urllib3>=2.8.0
-jupyterlab>=4.6.6
+jupyterlab>=4.7.0

@@ -525,6 +525,7 @@ async function buildAll() {
                 })
         );
         builders.push(
+            copyAppClient(),
             copyJQuery(),
             copyAminya(),
             copyZeroMQ(),
@@ -537,6 +538,12 @@ async function buildAll() {
     }
 
     await Promise.all(builders);
+}
+
+async function copyAppClient() {
+    const target = path.join(extensionFolder, 'dist', 'appPreview', 'v1.js');
+    await fs.ensureDir(path.dirname(target));
+    await fs.copyFile(require.resolve('@deepnote/app-client/v1'), target);
 }
 
 /**

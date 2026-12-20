@@ -26,6 +26,7 @@ import { getFilePath } from '../../platform/common/platform/fs-paths';
 import type { DeepnoteNotebook } from '../../platform/deepnote/deepnoteTypes';
 import { Commands, EditorContexts } from '../../platform/common/constants';
 import { ContextKey } from '../../platform/common/contextKey';
+import { isFileNotFoundError } from '../../platform/common/platform/errors';
 import { DeepnoteProjectTypes } from '../../platform/common/utils/localize';
 import { noop } from '../../platform/common/utils/misc';
 import { flushNotebookDocumentIfDirty } from '../../platform/deepnote/deepnoteDocumentFlush';
@@ -932,7 +933,7 @@ export class DeepnoteExplorerView {
             const fileName = `${slug}.deepnote`;
             const fileUri = Uri.joinPath(projectFolder, fileName);
 
-            if (appSeed && (await deepnoteFileExists(projectFolder))) {
+            if (appSeed && (await this.folderExists(projectFolder))) {
                 await window.showErrorMessage(DeepnoteProjectTypes.folderExists(slug));
 
                 return 'failed';
@@ -1000,15 +1001,23 @@ export class DeepnoteExplorerView {
             const encoder = new TextEncoder();
             const contentBuffer = encoder.encode(yamlContent);
 
-            // Written before the project file, so the explorer never lists an app project without its app.
-            if (appSeed) {
-                const seedUri = Uri.joinPath(projectFolder, appSeed.path);
+            try {
+                // Written before the project file, so the explorer never lists an app project without its app.
+                if (appSeed) {
+                    const seedUri = Uri.joinPath(projectFolder, appSeed.path);
 
-                await workspace.fs.createDirectory(Uri.joinPath(seedUri, '..'));
-                await workspace.fs.writeFile(seedUri, encoder.encode(appSeed.content));
+                    await workspace.fs.createDirectory(Uri.joinPath(seedUri, '..'));
+                    await workspace.fs.writeFile(seedUri, encoder.encode(appSeed.content));
+                }
+
+                await workspace.fs.writeFile(fileUri, contentBuffer);
+            } catch (error) {
+                if (appSeed) {
+                    await this.removeIncompleteProject(projectFolder);
+                }
+
+                throw error;
             }
-
-            await workspace.fs.writeFile(fileUri, contentBuffer);
 
             this.treeDataProvider.refresh();
 
@@ -1026,6 +1035,29 @@ export class DeepnoteExplorerView {
             await window.showErrorMessage(l10n.t(`Failed to create project: {0}`, errorMessage));
 
             return 'failed';
+        }
+    }
+
+    /** Throws when it cannot tell, because a folder taken for new is deleted if creating the project fails. */
+    private async folderExists(folder: Uri): Promise<boolean> {
+        try {
+            await workspace.fs.stat(folder);
+
+            return true;
+        } catch (error) {
+            if (isFileNotFoundError(error)) {
+                return false;
+            }
+
+            throw error;
+        }
+    }
+
+    private async removeIncompleteProject(projectFolder: Uri): Promise<void> {
+        try {
+            await workspace.fs.delete(projectFolder, { recursive: true, useTrash: false });
+        } catch (error) {
+            this.logger.warn(`Failed to remove the incomplete project ${projectFolder.path}`, error);
         }
     }
 

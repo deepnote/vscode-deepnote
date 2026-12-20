@@ -11,6 +11,7 @@ import * as sinon from 'sinon';
 import { anything, capture, deepEqual, instance, mock, verify, when } from 'ts-mockito';
 import {
     EventEmitter,
+    FileSystemError,
     FileType,
     TreeItemCollapsibleState,
     Uri,
@@ -557,12 +558,13 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
 
             when(mockFS.stat(anything())).thenCall(async (uri: Uri) => {
                 if (!existingPaths.includes(uri.path)) {
-                    throw new Error('File not found');
+                    throw FileSystemError.FileNotFound(uri);
                 }
 
                 return fileStat;
             });
             when(mockFS.createDirectory(anything())).thenResolve();
+            when(mockFS.delete(anything(), anything())).thenResolve();
             when(mockFS.writeFile(anything(), anything())).thenResolve();
             when(mockedVSCodeNamespaces.workspace.fs).thenReturn(instance(mockFS));
             when(mockedVSCodeNamespaces.workspace.workspaceFolders).thenReturn([
@@ -724,6 +726,60 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
             ).once();
         });
 
+        test('removes the new app folder when the project file cannot be written, so the name can be used again', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockFS.writeFile(anything(), anything())).thenCall(async (uri: Uri) => {
+                if (uri.path.endsWith('.deepnote')) {
+                    throw new Error('Disk full');
+                }
+            });
+
+            await handlerFor(Commands.NewProject)();
+
+            const [deletedUri, options] = capture(mockFS.delete).last();
+            assert.strictEqual(deletedUri.path, '/workspace/sales');
+            assert.isTrue(options?.recursive);
+            verify(mockFS.delete(anything(), anything())).once();
+            const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
+            assert.include(message, 'Disk full');
+        });
+
+        test('reports why the app file could not be written, even when the cleanup fails too', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockFS.createDirectory(anything())).thenReject(new Error('Disk full'));
+            when(mockFS.delete(anything(), anything())).thenReject(new Error('Nothing to delete'));
+
+            await handlerFor(Commands.NewProject)();
+
+            verify(mockFS.delete(anything(), anything())).once();
+            const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
+            assert.include(message, 'Disk full');
+        });
+
+        test('keeps the new app when only opening its notebook fails', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockedVSCodeNamespaces.workspace.openNotebookDocument(anything())).thenReject(
+                new Error('Cannot open')
+            );
+
+            await handlerFor(Commands.NewProject)();
+
+            verify(mockFS.delete(anything(), anything())).never();
+        });
+
+        test('touches nothing when it cannot tell whether the app folder exists', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockFS.stat(anything())).thenReject(FileSystemError.Unavailable('Drive offline'));
+
+            await handlerFor(Commands.NewProject)();
+
+            const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
+            assert.include(message, 'Drive offline');
+            verify(mockFS.createDirectory(anything())).never();
+            verify(mockFS.writeFile(anything(), anything())).never();
+            verify(mockFS.delete(anything(), anything())).never();
+        });
+
         test('offers the project types in order', async () => {
             stubNewSalesProject('standard');
 
@@ -876,6 +932,7 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
 
             expect(errorMessage).to.exist;
             expect(errorMessage).to.include('Permission denied');
+            verify(mockFS.delete(anything(), anything())).never();
         });
 
         test('should return early if user cancels input', async () => {

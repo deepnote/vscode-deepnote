@@ -1454,6 +1454,12 @@ export namespace DeepnoteProjectTypes {
         l10n.t('{0} projects hold exactly one notebook.', typeLabel);
     export const folderExists = (name: string) =>
         l10n.t('A folder named "{0}" already exists in this workspace.', name);
+    export const groupTooltip = (projectName: string) => l10n.t('Deepnote Project: {0}', projectName);
+    export const typedGroupTooltip = (projectName: string, typeLabel: string) =>
+        l10n.t('Deepnote Project: {0} ({1})', projectName, typeLabel);
+    export const fileCount = (count: number) => (count === 1 ? l10n.t('1 file') : l10n.t('{0} files', count));
+    export const typedFileCount = (typeLabel: string, fileCountText: string) =>
+        l10n.t('{0} · {1}', typeLabel, fileCountText);
 }
 
 export namespace SelectInputSettings {

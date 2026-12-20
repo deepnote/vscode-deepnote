@@ -507,6 +507,25 @@ suite('DeepnoteTreeDataProvider', () => {
             assert.isUndefined(item.command, 'a project group is a container, not directly openable');
         });
 
+        test('ProjectGroup of a typed project → the type in its icon, description, tooltip and context value', () => {
+            const project = makeSingleNotebookProject('group-1', 'nb-a');
+            project.project.type = 'data_app';
+            const group: ProjectGroupData = {
+                projectId: 'group-1',
+                projectName: 'Sales',
+                files: [{ filePath: '/a.deepnote', cacheKey: 'a', project }]
+            };
+            const item = makeItem(DeepnoteTreeItemType.ProjectGroup, { filePath: '', projectId: 'group-1' }, group);
+
+            applyVisualFields(item);
+
+            assert.strictEqual(item.contextValue, 'projectGroup.singleNotebook');
+            assert.strictEqual(item.label, 'Sales');
+            assert.strictEqual(item.tooltip, 'Deepnote Project: Sales (Data app)');
+            assert.strictEqual(item.description, 'Data app · 1 file');
+            assert.strictEqual(iconId(item), 'dashboard');
+        });
+
         test('ProjectFile single-notebook leaf → file-code icon and an open command carrying the leaf notebook id', () => {
             const project = makeSingleNotebookProject('proj-1', 'nb-1', 'Leaf Project');
             const item = makeItem(

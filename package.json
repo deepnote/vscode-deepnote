@@ -1101,7 +1101,7 @@
                 {
                     "command": "deepnote.newNotebook",
                     "group": "navigation@2",
-                    "when": "notebookType == 'deepnote'"
+                    "when": "notebookType == 'deepnote' && !deepnote.activeNotebookInSingleNotebookProject"
                 },
                 {
                     "command": "deepnote.addAgentBlock",
@@ -1730,12 +1730,12 @@
                 },
                 {
                     "command": "deepnote.renameProject",
-                    "when": "view == deepnoteExplorer && viewItem == projectGroup",
+                    "when": "view == deepnoteExplorer && (viewItem == projectGroup || viewItem == projectGroup.singleNotebook)",
                     "group": "2_manage@1"
                 },
                 {
                     "command": "deepnote.renameNotebook",
-                    "when": "view == deepnoteExplorer && (viewItem == notebookFile || viewItem == notebook)",
+                    "when": "view == deepnoteExplorer && (viewItem == notebookFile || viewItem == notebookFile.singleNotebook || viewItem == notebook)",
                     "group": "1_edit@1"
                 },
                 {
@@ -1745,7 +1745,7 @@
                 },
                 {
                     "command": "deepnote.exportNotebook",
-                    "when": "view == deepnoteExplorer && (viewItem == notebookFile || viewItem == notebook)",
+                    "when": "view == deepnoteExplorer && (viewItem == notebookFile || viewItem == notebookFile.singleNotebook || viewItem == notebook)",
                     "group": "2_export@1"
                 },
                 {

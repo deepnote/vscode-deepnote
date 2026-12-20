@@ -341,6 +341,7 @@ export namespace EditorContexts {
     export const ZmqAvailable = 'deepnote.zmqavailable';
     export const ReplayLogLoaded = 'deepnote.replayLogLoaded';
     export const KernelSource = 'deepnote.kernelSource';
+    export const ActiveNotebookInSingleNotebookProject = 'deepnote.activeNotebookInSingleNotebookProject';
 }
 
 export namespace RegExpValues {

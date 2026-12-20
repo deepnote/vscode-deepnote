@@ -11,6 +11,7 @@ import { convertDeepnoteToJupyterNotebooks, convertIpynbFileToDeepnoteFile } fro
 
 import { ITelemetryService } from '../../platform/analytics/types';
 import { IExtensionContext } from '../../platform/common/types';
+import { AGENT_MODEL_AUTO, AGENT_MODEL_METADATA_KEY } from './agentCellStatusBarProvider';
 import { DeepnoteTreeDataProvider } from './deepnoteTreeDataProvider';
 import {
     type DeepnoteTreeItem,
@@ -960,7 +961,7 @@ export class DeepnoteExplorerView {
                     blockGroup: uuidUtils.generateUuid(),
                     content: '',
                     id: uuidUtils.generateUuid(),
-                    metadata: { deepnote_agent_model: 'auto' },
+                    metadata: { [AGENT_MODEL_METADATA_KEY]: AGENT_MODEL_AUTO },
                     sortingKey: '1',
                     type: 'agent'
                 });

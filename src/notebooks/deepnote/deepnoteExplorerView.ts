@@ -83,8 +83,16 @@ export class DeepnoteExplorerView {
         };
 
         this.extensionContext.subscriptions.push(window.onDidChangeActiveNotebookEditor(updateContextKey));
-        // The tree changes whenever a `.deepnote` file changes on disk, which can change the open file's project type.
-        this.extensionContext.subscriptions.push(this.treeDataProvider.onDidChangeTreeData(updateContextKey));
+        // A sync, a git checkout or an external edit can change the open file's project type.
+        this.extensionContext.subscriptions.push(
+            this.treeDataProvider.onDidChangeProjectFile((changedFile) => {
+                const activeFile = window.activeNotebookEditor?.notebook.uri.with({ query: '', fragment: '' });
+
+                if (activeFile?.toString() === changedFile) {
+                    updateContextKey();
+                }
+            })
+        );
         updateContextKey();
     }
 

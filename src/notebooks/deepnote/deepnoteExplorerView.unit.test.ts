@@ -461,6 +461,17 @@ suite('DeepnoteExplorerView - New Notebook toolbar button', () => {
         await waitForHidden(true);
     });
 
+    test('does not read the open file again when another file changes', async () => {
+        when(mockFS.readFile(anything())).thenReturn(Promise.resolve(standardProject));
+
+        activate();
+        await waitForHidden(false);
+
+        treeDataProvider.refreshProject('file:///test/other.deepnote');
+
+        verify(mockFS.readFile(anything())).once();
+    });
+
     test('ignores a slow read that finishes after a newer one', async () => {
         const slowRead = createDeferred<Uint8Array>();
         when(mockFS.readFile(anything())).thenReturn(slowRead.promise, Promise.resolve(dataApp));

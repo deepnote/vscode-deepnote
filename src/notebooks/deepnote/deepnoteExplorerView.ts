@@ -1034,7 +1034,6 @@ export class DeepnoteExplorerView {
         return selected?.projectType;
     }
 
-    /** Tells the user, and returns true, when the project's type allows only one notebook. */
     private async refuseInSingleNotebookProject(file: DeepnoteFile): Promise<boolean> {
         if (!isSingleNotebookProject(file)) {
             return false;
@@ -1059,7 +1058,6 @@ export class DeepnoteExplorerView {
             }
         }
 
-        // A newer call has taken over while this one was reading.
         if (request !== this.singleNotebookContextRequest) {
             return;
         }

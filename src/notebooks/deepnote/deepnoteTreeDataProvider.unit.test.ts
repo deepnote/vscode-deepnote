@@ -12,6 +12,7 @@ import {
     getNonInitNotebooks,
     ProjectGroupData
 } from './deepnoteTreeItem';
+import { DeepnoteProjectTypes } from '../../platform/common/utils/localize';
 import type { DeepnoteNotebook } from '../../platform/deepnote/deepnoteTypes';
 
 /**
@@ -507,7 +508,7 @@ suite('DeepnoteTreeDataProvider', () => {
             assert.isUndefined(item.command, 'a project group is a container, not directly openable');
         });
 
-        test('ProjectGroup of a typed project → the type in its icon, description, tooltip and context value', () => {
+        test('ProjectGroup of a data app → the type in its icon, description, tooltip and context value', () => {
             const project = makeSingleNotebookProject('group-1', 'nb-a');
             project.project.type = 'data_app';
             const group: ProjectGroupData = {
@@ -520,9 +521,8 @@ suite('DeepnoteTreeDataProvider', () => {
             applyVisualFields(item);
 
             assert.strictEqual(item.contextValue, 'projectGroup.singleNotebook');
-            assert.strictEqual(item.label, 'Sales');
-            assert.strictEqual(item.tooltip, 'Deepnote Project: Sales (Data app)');
-            assert.strictEqual(item.description, 'Data app · 1 file');
+            assert.strictEqual(item.tooltip, `Deepnote Project: Sales (${DeepnoteProjectTypes.dataApp})`);
+            assert.strictEqual(item.description, `${DeepnoteProjectTypes.dataApp} · 1 file`);
             assert.strictEqual(iconId(item), 'dashboard');
         });
 

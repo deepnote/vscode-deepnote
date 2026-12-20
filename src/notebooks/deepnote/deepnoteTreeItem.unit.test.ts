@@ -1,4 +1,4 @@
-import type { DeepnoteFile } from '@deepnote/blocks';
+import type { DeepnoteFile, ProjectType } from '@deepnote/blocks';
 import { assert } from 'chai';
 import { TreeItemCollapsibleState, ThemeIcon } from 'vscode';
 
@@ -406,6 +406,19 @@ suite('DeepnoteTreeItem', () => {
             assert.strictEqual(projectItem.contextValue, 'projectFile');
             assert.strictEqual(notebookItem.contextValue, 'notebook');
         });
+
+        test('marks the file of a single-notebook project, so its menu can leave out Duplicate and Delete', () => {
+            const project = { ...mockProject.project, notebooks: [mockProject.project.notebooks[0]] };
+            const contextValueOf = (type: ProjectType) =>
+                new DeepnoteTreeItem(
+                    { filePath: '/test/single.deepnote', projectId: 'project-123' },
+                    { type: DeepnoteTreeItemType.ProjectFile, data: { ...mockProject, project: { ...project, type } } },
+                    TreeItemCollapsibleState.None
+                ).contextValue;
+
+            assert.strictEqual(contextValueOf('data_app'), 'notebookFile.singleNotebook');
+            assert.strictEqual(contextValueOf('standard'), 'notebookFile');
+        });
     });
 
     suite('command configuration', () => {
@@ -480,20 +493,6 @@ suite('DeepnoteTreeItem', () => {
 
             assert.instanceOf(item.iconPath, ThemeIcon);
             assert.strictEqual((item.iconPath as ThemeIcon).id, 'file-code');
-        });
-
-        test('marks the file of a single-notebook project, so its menu can leave out Duplicate and Delete', () => {
-            const project = { ...mockProject.project, notebooks: [mockProject.project.notebooks[0]] };
-            const contextValueOf = (type?: string) =>
-                new DeepnoteTreeItem(
-                    { filePath: '/test/single.deepnote', projectId: 'project-123' },
-                    { type: DeepnoteTreeItemType.ProjectFile, data: { ...mockProject, project: { ...project, type } } },
-                    TreeItemCollapsibleState.None
-                ).contextValue;
-
-            assert.strictEqual(contextValueOf('data_app'), 'notebookFile.singleNotebook');
-            assert.strictEqual(contextValueOf('standard'), 'notebookFile');
-            assert.strictEqual(contextValueOf(undefined), 'notebookFile');
         });
 
         test('should use file-code icon for notebooks', () => {

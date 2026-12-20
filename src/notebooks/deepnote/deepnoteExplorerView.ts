@@ -1013,7 +1013,12 @@ export class DeepnoteExplorerView {
                 await workspace.fs.writeFile(fileUri, contentBuffer);
             } catch (error) {
                 if (appSeed) {
-                    await this.removeIncompleteProject(projectFolder);
+                    const seedUri = Uri.joinPath(projectFolder, appSeed.path);
+
+                    // Never recursive, so that a folder with anything else in it is kept.
+                    for (const uri of [fileUri, seedUri, Uri.joinPath(seedUri, '..'), projectFolder]) {
+                        await workspace.fs.delete(uri, { recursive: false }).then(noop, noop);
+                    }
                 }
 
                 throw error;
@@ -1038,7 +1043,7 @@ export class DeepnoteExplorerView {
         }
     }
 
-    /** Throws when it cannot tell, because a folder taken for new is deleted if creating the project fails. */
+    /** Throws when it cannot tell, because the app files of a folder taken for new are overwritten. */
     private async folderExists(folder: Uri): Promise<boolean> {
         try {
             await workspace.fs.stat(folder);
@@ -1050,14 +1055,6 @@ export class DeepnoteExplorerView {
             }
 
             throw error;
-        }
-    }
-
-    private async removeIncompleteProject(projectFolder: Uri): Promise<void> {
-        try {
-            await workspace.fs.delete(projectFolder, { recursive: true, useTrash: false });
-        } catch (error) {
-            this.logger.warn(`Failed to remove the incomplete project ${projectFolder.path}`, error);
         }
     }
 

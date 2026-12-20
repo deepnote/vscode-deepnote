@@ -736,10 +736,16 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
 
             await handlerFor(Commands.NewProject)();
 
-            const [deletedUri, options] = capture(mockFS.delete).last();
-            assert.strictEqual(deletedUri.path, '/workspace/sales');
-            assert.isTrue(options?.recursive);
-            verify(mockFS.delete(anything(), anything())).once();
+            verify(mockFS.delete(anything(), deepEqual({ recursive: false }))).times(4);
+            assert.deepStrictEqual(
+                [0, 1, 2, 3].map((index) => capture(mockFS.delete).byCallIndex(index)[0].path),
+                [
+                    '/workspace/sales/sales.deepnote',
+                    '/workspace/sales/_deepnote_static/index.html',
+                    '/workspace/sales/_deepnote_static',
+                    '/workspace/sales'
+                ]
+            );
             const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
             assert.include(message, 'Disk full');
         });
@@ -751,7 +757,7 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
 
             await handlerFor(Commands.NewProject)();
 
-            verify(mockFS.delete(anything(), anything())).once();
+            verify(mockFS.delete(anything(), anything())).times(4);
             const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
             assert.include(message, 'Disk full');
         });

@@ -38,6 +38,7 @@ const SYNCED_PROJECT_DIR = 'Sales';
 const CHOOSE_PROJECT = 'Choose the data app to publish to';
 const NEW_DATA_APP = 'New Data App…';
 const PUBLISH_OUTCOME = /^(App published|Publishing the app failed)/;
+const UNPUBLISH_OUTCOME = /^(App unpublished|Unpublishing the app failed)/;
 const PUBLISH_PROGRESS = /^Publishing .+ to Deepnote…/;
 const LEFTOVER_PUBLISH_TIMEOUT = 30_000;
 const APP_FILE = path.join('.files', '_deepnote_static', 'index.html');
@@ -139,7 +140,7 @@ async function refreshExplorer(): Promise<void> {
  * A toast hides itself after about ten seconds, which one slow poll of the toasts can outlast, so the outcome is read
  * from the Notifications Center, which keeps it.
  */
-async function waitForPublishOutcome(): Promise<string> {
+async function waitForOutcome(outcome: RegExp): Promise<string> {
     const center = await new Workbench().openNotificationsCenter();
     let message = '';
     try {
@@ -147,7 +148,7 @@ async function waitForPublishOutcome(): Promise<string> {
             async () => {
                 for (const notification of await center.getNotifications(NotificationType.Any).catch(() => [])) {
                     message = await notification.getMessage().catch(() => '');
-                    if (PUBLISH_OUTCOME.test(message)) {
+                    if (outcome.test(message)) {
                         return true;
                     }
                 }
@@ -155,7 +156,7 @@ async function waitForPublishOutcome(): Promise<string> {
                 return false;
             },
             WORKBENCH_TIMEOUT,
-            `no notification matching ${PUBLISH_OUTCOME}`
+            `no notification matching ${outcome}`
         );
     } finally {
         await center.close().catch(() => undefined);
@@ -197,7 +198,7 @@ async function publishFromExplorer(folderPath: string, answerPrompts: () => Prom
     await selectDeepnoteContextMenu(await findExplorerItem(folderPath), 'Publish App…');
     await answerPrompts();
 
-    const message = await waitForPublishOutcome();
+    const message = await waitForOutcome(PUBLISH_OUTCOME);
     if (!message.startsWith('App published')) {
         throw new Error(message);
     }
@@ -261,7 +262,7 @@ describe('Deepnote Cloud — publishing an app to the mock Deepnote Cloud', func
     afterEach(async function () {
         // Mocha leaves `state` unset on an attempt it is about to retry.
         if (this.currentTest?.state !== 'passed') {
-            // A prompt left open by a failed test would block the next one. Closing it ends that publish.
+            // A prompt left open by a failed test would block the next one. Closing it ends that command.
             await closeModalDialogs();
             await new InputBox().cancel().catch(() => undefined);
             await waitForLeftoverPublish().catch((error) => {
@@ -318,6 +319,23 @@ describe('Deepnote Cloud — publishing an app to the mock Deepnote Cloud', func
 
         expect(outcome).to.equal(`App published: ${cloud!.url}/apps/${PROJECT_ID}/`);
         expect(fs.readFileSync(path.join(cloudDir, APP_FILE), 'utf8')).to.equal('<h1>site v2</h1>');
+    });
+
+    it('unpublishes the data app the folder was published to after one confirmation', async function () {
+        addCloudProject(PROJECT_ID, FIXTURE);
+        const folder = path.basename(addAppFolder('<h1>site v1</h1>'));
+        await publishFromExplorer(folder, async () => {
+            await pick(CHOOSE_PROJECT, PROJECT_NAME);
+        });
+
+        await selectDeepnoteContextMenu(await findExplorerItem(folder), 'Unpublish App…');
+        await confirmModalDialog('Unpublish', { messageIncludes: `Unpublish the app in ${PROJECT_NAME}?` });
+
+        expect(await waitForOutcome(UNPUBLISH_OUTCOME)).to.match(/^App unpublished/);
+        expect((await readProject(PROJECT_ID)).dataApp).to.deep.equal({
+            published: false,
+            url: `${cloud!.url}/apps/${PROJECT_ID}/`
+        });
     });
 
     it('creates a data app with New Data App… and publishes the folder to it', async function () {

@@ -1414,6 +1414,20 @@ export namespace DeepnoteCloud {
             "The sync did not download Deepnote's changed app files for {0}, and nothing was published. Fix any errors or skipped conflicts the sync reported, then publish again and choose Sync First.",
             project
         );
+    export const chooseAppFolderToUnpublishTitle = l10n.t('Choose the folder of the app to unpublish');
+    export const unpublish = l10n.t('Unpublish');
+    export const noAppToUnpublish = (folder: string) =>
+        l10n.t(
+            'No app has been published from {0} in this workspace. If you published it another way, unpublish it in Deepnote.',
+            folder
+        );
+    export const unpublishPrompt = (project: string) => l10n.t('Unpublish the app in {0}?', project);
+    export const unpublishDetail = l10n.t(
+        'Only people who can edit the project will be able to open the app. Its files stay in the project, and you can publish it again. If the app is public, it stops being public, and publishing it again does not make it public.'
+    );
+    export const unpublishing = l10n.t('Unpublishing the app…');
+    export const unpublishFailed = l10n.t('Unpublishing the app failed');
+    export const unpublishSucceeded = l10n.t('App unpublished. Only people who can edit the project can open it now.');
 }
 
 export namespace DeepnoteAppPreview {

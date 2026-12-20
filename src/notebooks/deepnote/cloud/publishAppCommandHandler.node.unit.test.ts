@@ -28,6 +28,7 @@ import { IDeepnoteApiTokenService } from './types';
 class TestableHandler extends PublishAppCommandHandler {
     public readonly listProjectsStub = sinon.stub<[string, string], Promise<SyncProject[]>>();
     public readonly runPublishAppStub = sinon.stub<[PublishAppOptions], Promise<PublishAppResult>>();
+    public readonly runUnpublishAppStub = sinon.stub<[string, string, string], Promise<void>>();
 
     protected override listProjects(baseUrl: string, token: string): Promise<SyncProject[]> {
         return this.listProjectsStub(baseUrl, token);
@@ -35,6 +36,10 @@ class TestableHandler extends PublishAppCommandHandler {
 
     protected override runPublishApp(options: PublishAppOptions): Promise<PublishAppResult> {
         return this.runPublishAppStub(options);
+    }
+
+    protected override runUnpublishApp(baseUrl: string, token: string, projectId: string): Promise<void> {
+        return this.runUnpublishAppStub(baseUrl, token, projectId);
     }
 }
 
@@ -64,6 +69,7 @@ const PROJECTS: SyncProject[] = [
 const CHOOSE_PROJECT = 'Choose the data app to publish to';
 const NEW_DATA_APP = 'New Data App…';
 const CONFIRM_SALES = 'Publish app to Sales?';
+const CONFIRM_UNPUBLISH_SALES = 'Unpublish the app in Sales?';
 const PARTIAL_FAILURE =
     '1 operation(s) failed while publishing the app. If it was already published, it now serves the files that uploaded, and the ones that failed may be missing or out of date. See the log for details.';
 const DIVERGED = '1 app file(s) changed in Deepnote since the last sync: _deepnote_static/a.js';
@@ -132,6 +138,10 @@ suite('PublishAppCommandHandler', () => {
         return commandHandlers.get(Commands.PublishApp)!(folder === undefined ? undefined : Uri.file(folder));
     }
 
+    function unpublish(folder?: string): Promise<unknown> {
+        return commandHandlers.get(Commands.UnpublishApp)!(folder === undefined ? undefined : Uri.file(folder));
+    }
+
     function saveSettings(folder: string, settings: { projectId: string; projectName: string }) {
         return workspaceState.update('deepnote.publishApp.folderSettings', { [Uri.file(folder).toString()]: settings });
     }
@@ -167,6 +177,9 @@ suite('PublishAppCommandHandler', () => {
         when(mockedVSCodeNamespaces.workspace.getConfiguration('deepnote', anything())).thenReturn({
             get: (_key: string, fallback: unknown) => fallback
         } as any);
+        when(mockedVSCodeNamespaces.workspace.getConfiguration('deepnote', undefined)).thenThrow(
+            new Error('The API URL was read without the app folder')
+        );
 
         shown = [];
         answers = new Map();
@@ -229,6 +242,7 @@ suite('PublishAppCommandHandler', () => {
         } as unknown as IExtensionContext);
         handler.listProjectsStub.resolves(PROJECTS);
         handler.runPublishAppStub.resolves(published());
+        handler.runUnpublishAppStub.resolves();
         handler.activate();
     });
 
@@ -852,6 +866,73 @@ suite('PublishAppCommandHandler', () => {
             assert.deepStrictEqual(messages('Warning'), [DIVERGED]);
             assert.deepStrictEqual(messages('Information'), [CONFIRM_SALES]);
             assert.isTrue(handler.runPublishAppStub.calledOnce);
+        });
+    });
+
+    suite('unpublishing', () => {
+        test('asks for the folder when the command has none, and unpublishes its saved data app after one confirmation', async () => {
+            when(win().showOpenDialog(anything())).thenCall(async () => [Uri.file(appFolder)]);
+            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+
+            await unpublish();
+
+            const dialog = capture(win().showOpenDialog).last()[0];
+            assert.strictEqual(dialog?.title, 'Choose the folder of the app to unpublish');
+            assert.strictEqual(dialog?.openLabel, 'Unpublish');
+            assert.deepStrictEqual(handler.runUnpublishAppStub.args, [['https://api.deepnote.com', 'tok', 'p-sales']]);
+            assert.deepStrictEqual(messages('Information'), [
+                'App unpublished. Only people who can edit the project can open it now.'
+            ]);
+        });
+
+        test('unpublishes the synced project that holds the folder, not a data app saved for the folder', async () => {
+            await saveSettings(syncedAppFolder, { projectId: 'p-ops', projectName: 'Ops' });
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+
+            await unpublish(syncedAppFolder);
+
+            assert.deepStrictEqual(handler.runUnpublishAppStub.args, [['https://api.deepnote.com', 'tok', 'p1']]);
+        });
+
+        test('changes nothing when the confirmation is dismissed', async () => {
+            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+
+            await unpublish(appFolder);
+
+            assert.deepStrictEqual(shown, [
+                {
+                    severity: 'Warning',
+                    args: [
+                        CONFIRM_UNPUBLISH_SALES,
+                        {
+                            modal: true,
+                            detail: 'Only people who can edit the project will be able to open the app. Its files stay in the project, and you can publish it again. If the app is public, it stops being public, and publishing it again does not make it public.'
+                        },
+                        'Unpublish'
+                    ]
+                }
+            ]);
+            assert.isTrue(handler.runUnpublishAppStub.notCalled);
+        });
+
+        test('says so when no app has been published from the folder', async () => {
+            await unpublish(appFolder);
+
+            assert.deepStrictEqual(messages('Information'), [
+                'No app has been published from app in this workspace. If you published it another way, unpublish it in Deepnote.'
+            ]);
+        });
+
+        test('reports a failure and does not claim the app is unpublished', async () => {
+            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+            handler.runUnpublishAppStub.rejects(new Error('boom'));
+
+            await unpublish(appFolder);
+
+            assert.deepStrictEqual(messages('Error'), ['Unpublishing the app failed: boom']);
+            assert.deepStrictEqual(messages('Information'), []);
         });
     });
 });

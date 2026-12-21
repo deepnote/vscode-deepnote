@@ -958,29 +958,27 @@ export class DeepnoteExplorerView {
             const projectId = uuidUtils.generateUuid();
             const notebookId = uuidUtils.generateUuid();
 
-            const firstBlock: DeepnoteBlock = {
-                blockGroup: uuidUtils.generateUuid(),
-                content: '',
-                executionCount: 0,
-                id: uuidUtils.generateUuid(),
-                metadata: {},
-                outputs: [],
-                sortingKey: '0',
-                type: 'code',
-                version: 1
-            };
-            const blocks: DeepnoteBlock[] = [firstBlock];
-
-            if (projectType === 'agent') {
-                blocks.push({
-                    blockGroup: uuidUtils.generateUuid(),
-                    content: '',
-                    id: uuidUtils.generateUuid(),
-                    metadata: { [AGENT_MODEL_METADATA_KEY]: AGENT_MODEL_AUTO },
-                    sortingKey: '1',
-                    type: 'agent'
-                });
-            }
+            const firstBlock: DeepnoteBlock =
+                projectType === 'agent'
+                    ? {
+                          blockGroup: uuidUtils.generateUuid(),
+                          content: '',
+                          id: uuidUtils.generateUuid(),
+                          metadata: { [AGENT_MODEL_METADATA_KEY]: AGENT_MODEL_AUTO },
+                          sortingKey: '0',
+                          type: 'agent'
+                      }
+                    : {
+                          blockGroup: uuidUtils.generateUuid(),
+                          content: '',
+                          executionCount: 0,
+                          id: uuidUtils.generateUuid(),
+                          metadata: {},
+                          outputs: [],
+                          sortingKey: '0',
+                          type: 'code',
+                          version: 1
+                      };
 
             const projectData: DeepnoteFile = {
                 version: '1.0.0',
@@ -993,7 +991,7 @@ export class DeepnoteExplorerView {
                     name: projectName,
                     notebooks: [
                         {
-                            blocks,
+                            blocks: [firstBlock],
                             executionMode: 'block',
                             id: notebookId,
                             name: projectType === 'notebook' ? projectName : 'Notebook 1'

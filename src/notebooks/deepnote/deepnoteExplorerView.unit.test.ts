@@ -656,7 +656,7 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
             );
         });
 
-        test('ends the notebook of an agent project with an empty agent block', async () => {
+        test('starts the notebook of an agent project with only an empty agent block', async () => {
             const mockFS = stubNewSalesProject('agent');
 
             await handlerFor(Commands.NewProject)();
@@ -668,10 +668,7 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
             assert.strictEqual(project.notebooks[0].name, 'Notebook 1');
             assert.deepStrictEqual(
                 project.notebooks[0].blocks.map(({ content, metadata, type }) => ({ content, metadata, type })),
-                [
-                    { content: '', metadata: {}, type: 'code' },
-                    { content: '', metadata: { deepnote_agent_model: 'auto' }, type: 'agent' }
-                ]
+                [{ content: '', metadata: { deepnote_agent_model: 'auto' }, type: 'agent' }]
             );
         });
 

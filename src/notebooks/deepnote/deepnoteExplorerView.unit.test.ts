@@ -988,6 +988,8 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
 
         function verifyRefused(): void {
             verify(mockedVSCodeNamespaces.window.showInformationMessage(refusal)).once();
+            verify(mockedVSCodeNamespaces.window.showInputBox(anything())).never();
+            verify(mockedVSCodeNamespaces.window.showWarningMessage(anything(), anything(), anything())).never();
             verify(mockFS.writeFile(anything(), anything())).never();
             verify(mockFS.delete(anything(), anything())).never();
         }

@@ -44,7 +44,13 @@ const DEEPNOTE_EXPLORER_VIEW_ID = 'deepnoteExplorer';
 // when that container is hidden or collapsed.
 const DEEPNOTE_EXPLORER_FOCUS_COMMAND = `${DEEPNOTE_EXPLORER_VIEW_ID}.focus`;
 
-const PROJECT_TYPES_IN_PICKER_ORDER = ['standard', 'notebook', 'data_app', 'streamlit_app', 'agent'] as const;
+const PROJECT_TYPES_IN_PICKER_ORDER = [
+    'standard',
+    'notebook',
+    'data_app',
+    'streamlit_app',
+    'agent'
+] as const satisfies ReadonlyArray<ProjectType>;
 
 interface ProjectTypeQuickPickItem extends QuickPickItem {
     projectType: ProjectType;

@@ -25,6 +25,7 @@ import {
     selectDeepnoteContextMenu,
     setApiToken,
     waitForNotification,
+    waitForNotificationToClear,
     waitForSyncWithDeepnoteCloudButton
 } from '../../helpers';
 
@@ -54,6 +55,7 @@ const WORKING_FILE_CONTENT = 'month,revenue\n2025-01,100\n';
 const BOTH_SIDES_CHANGED = `"${ANALYTICS.name}" changed both locally and in Deepnote`;
 const SYNC_OUTCOME = /^(Sync finished|Sync with Deepnote Cloud failed)/;
 const LEFTOVER_SYNC_TIMEOUT = 30_000;
+const DISMISSED_SUMMARY_TIMEOUT = 2_000;
 
 // Asserts that the sync asks nothing: an unanswered prompt, such as the folder pick, keeps the summary from appearing.
 const NO_PROMPTS = async (): Promise<void> => undefined;
@@ -64,7 +66,10 @@ async function syncVia(start: () => Promise<void>, answerPrompts: () => Promise<
         async () => {
             await dismissAllNotifications();
 
-            return !(await hasSyncEnded());
+            return waitForNotificationToClear(SYNC_OUTCOME, DISMISSED_SUMMARY_TIMEOUT).then(
+                () => true,
+                () => false
+            );
         },
         WORKBENCH_TIMEOUT,
         'the summary of an earlier sync stayed on screen'

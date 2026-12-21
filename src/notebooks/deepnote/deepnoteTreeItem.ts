@@ -30,7 +30,7 @@ export interface ProjectGroupData {
     readonly projectName: string;
     // `filePath` is the native path (for `Uri.file`); `cacheKey` is the opaque `Uri.toString()` cache key.
     readonly files: Array<{ filePath: string; cacheKey: string; project: DeepnoteFile }>;
-    /** The synced folder whose sync manifest lists this project. */
+    /** The only synced folder whose sync manifest lists this project. */
     readonly syncRoot?: Uri;
 }
 

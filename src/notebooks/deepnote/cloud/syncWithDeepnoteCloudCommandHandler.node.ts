@@ -56,6 +56,12 @@ function reportSyncFailure(error: unknown) {
     void showCloudError(DeepnoteCloud.syncFailed, error);
 }
 
+function reportNotInSyncedFolder(): undefined {
+    void window.showInformationMessage(DeepnoteCloud.notInSyncedFolder);
+
+    return undefined;
+}
+
 function unsavedDeepnoteDocuments(): (NotebookDocument | TextDocument)[] {
     return [
         ...workspace.notebookDocuments.filter((notebook) => notebook.notebookType === 'deepnote' && notebook.isDirty),
@@ -357,7 +363,7 @@ export class SyncWithDeepnoteCloudCommandHandler implements IExtensionSyncActiva
     private async syncContainingFolderWithDeepnoteCloud(arg?: unknown): Promise<WorkspaceSyncResult | undefined> {
         return this.runOneSyncAtATime(async () => {
             const root = await findMenuSyncRoot(arg)
-                .then((menuRoot) => menuRoot ?? this.chooseSyncedRoot())
+                .then((menuRoot) => menuRoot ?? reportNotInSyncedFolder())
                 .catch(reportSyncFailure);
 
             return root != null ? this.syncFolder(root, false) : undefined;

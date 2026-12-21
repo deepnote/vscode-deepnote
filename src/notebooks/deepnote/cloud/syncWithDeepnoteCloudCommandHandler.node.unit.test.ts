@@ -497,13 +497,14 @@ suite('SyncWithDeepnoteCloudCommandHandler', () => {
             assert.isFalse(syncOptions().allFiles);
         });
 
-        test('asks which synced folder to sync for a project group no longer in one', async () => {
-            pick('a');
+        test('syncs no other folder from the toolbar of a notebook whose folder is no longer synced', async () => {
+            await fs.promises.rm(path.join(ws, 'a', '.deepnote-sync.json'));
+            manifests = manifests.filter(({ file }) => !isInside(file, path.join(ws, 'a')));
 
-            await syncContainingFolder(projectGroup(undefined));
+            await syncContainingFolder(notebookToolbar(path.join('a', 'notebook.deepnote')));
 
-            assert.deepStrictEqual(pickedLabels(), ['a', 'b']);
-            assert.strictEqual(syncOptions().rootDir, path.join(ws, 'a'));
+            assert.deepStrictEqual(messages('Information'), [DeepnoteCloud.notInSyncedFolder]);
+            verifyNoTokenRequested();
         });
 
         test('refuses to sync from the toolbar while another operation holds the lock', async () => {

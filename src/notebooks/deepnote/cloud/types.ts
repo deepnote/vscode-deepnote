@@ -34,12 +34,12 @@ export interface IDeepnoteCloudOperationLock {
 export const IDeepnoteSyncedFolders = Symbol('IDeepnoteSyncedFolders');
 /** Registered on the desktop target only: sync manifests are read with Node's file system. */
 export interface IDeepnoteSyncedFolders {
-    /** Fires when a sync manifest in the workspace is created, changed or deleted. */
+    /** Fires when a sync manifest in the workspace is created, changed or deleted, or workspace folders change. */
     readonly onDidChange: Event<void>;
 
     /**
      * Maps each project ID to the synced folder in the workspace, above one of its files, whose sync manifest lists the
-     * project. Leaves out projects in no such folder, and logs the manifests it cannot read. Never rejects.
+     * project. Leaves out projects in no such folder or in several, and logs the manifests it cannot read. Never rejects.
      */
     findProjectSyncRoots(projects: readonly { projectId: string; files: readonly Uri[] }[]): Promise<Map<string, Uri>>;
 }

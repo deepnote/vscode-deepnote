@@ -14,7 +14,7 @@ import { logger } from '../../../platform/logging';
 import { dirname } from '../../../platform/vscode-path/resources';
 import { IDeepnoteSyncedFolders } from './types';
 
-const ACTIVE_NOTEBOOK_IN_SYNCED_FOLDER = 'deepnote.activeNotebookInSyncedFolder';
+const NOTEBOOKS_IN_SYNCED_FOLDERS = 'deepnote.notebooksInSyncedFolders';
 
 /**
  * The folder of the nearest sync manifest at or above the folder holding `file`, or `undefined` for a non-local file
@@ -45,7 +45,7 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
 
     public activate(): void {
         const watcher = workspace.createFileSystemWatcher(`**/${SYNC_MANIFEST_FILENAME}`);
-        const onManifestChange = () => {
+        const onSyncFoldersChange = () => {
             this.changeEmitter.fire();
             void this.updateContextKey();
         };
@@ -53,10 +53,11 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
         this.extensionContext.subscriptions.push(
             this.changeEmitter,
             watcher,
-            watcher.onDidCreate(onManifestChange),
-            watcher.onDidChange(onManifestChange),
-            watcher.onDidDelete(onManifestChange),
-            window.onDidChangeActiveNotebookEditor(() => {
+            watcher.onDidCreate(onSyncFoldersChange),
+            watcher.onDidChange(onSyncFoldersChange),
+            watcher.onDidDelete(onSyncFoldersChange),
+            workspace.onDidChangeWorkspaceFolders(onSyncFoldersChange),
+            window.onDidChangeVisibleNotebookEditors(() => {
                 void this.updateContextKey();
             })
         );
@@ -84,6 +85,7 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
         const syncRoots = new Map<string, Uri>();
         await Promise.all(
             projects.map(async ({ projectId, files }) => {
+                const roots = new Map<string, Uri>();
                 for (const file of files) {
                     const root = await findSyncRootOfFile(file).catch((error) => {
                         logger.warn(`Could not look up the sync manifest above ${getFilePath(file)}`, error);
@@ -92,10 +94,13 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
                     });
                     const manifest = root && (await loadManifest(root));
                     if (root && manifest && Object.hasOwn(manifest.projects, projectId)) {
-                        syncRoots.set(projectId, root);
-
-                        return;
+                        roots.set(root.toString(), root);
                     }
+                }
+
+                const [root, ...otherRoots] = roots.values();
+                if (root && otherRoots.length === 0) {
+                    syncRoots.set(projectId, root);
                 }
             })
         );
@@ -103,27 +108,33 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
         return syncRoots;
     }
 
-    private async isActiveNotebookInSyncedFolder(): Promise<boolean> {
-        const notebook = window.activeNotebookEditor?.notebook;
-        if (notebook?.notebookType !== 'deepnote') {
-            return false;
-        }
+    private async findVisibleNotebooksInSyncedFolders(): Promise<Uri[]> {
+        const notebooks = window.visibleNotebookEditors
+            .map((editor) => editor.notebook)
+            .filter((notebook) => notebook.notebookType === 'deepnote');
+        const inSyncedFolder = await Promise.all(
+            notebooks.map((notebook) =>
+                findSyncRootOfFile(notebook.uri).then(
+                    (root) => root !== undefined,
+                    (error) => {
+                        logger.warn(`Could not look up the sync manifest above ${getFilePath(notebook.uri)}`, error);
 
-        try {
-            return (await findSyncRootOfFile(notebook.uri)) !== undefined;
-        } catch (error) {
-            logger.warn(`Could not look up the sync manifest above ${getFilePath(notebook.uri)}`, error);
+                        return false;
+                    }
+                )
+            )
+        );
 
-            return false;
-        }
+        return notebooks.filter((_, index) => inSyncedFolder[index]).map((notebook) => notebook.uri);
     }
 
     private async updateContextKey(): Promise<void> {
         const request = ++this.latestContextKeyRequest;
-        const inSyncedFolder = await this.isActiveNotebookInSyncedFolder();
+        const notebooks = await this.findVisibleNotebooksInSyncedFolders();
 
         if (request === this.latestContextKeyRequest) {
-            await commands.executeCommand('setContext', ACTIVE_NOTEBOOK_IN_SYNCED_FOLDER, inSyncedFolder);
+            // The notebook toolbar's `resource` is its own notebook's URI, so each toolbar matches only its notebook.
+            await commands.executeCommand('setContext', NOTEBOOKS_IN_SYNCED_FOLDERS, notebooks);
         }
     }
 }

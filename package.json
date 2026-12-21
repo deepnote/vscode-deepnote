@@ -1103,7 +1103,7 @@
                 {
                     "command": "deepnote.syncContainingFolderWithDeepnoteCloud",
                     "group": "navigation@0",
-                    "when": "notebookType == 'deepnote' && deepnote.activeNotebookInSyncedFolder && isWorkspaceTrusted && !deepnote.webExtension"
+                    "when": "notebookType == 'deepnote' && resource in deepnote.notebooksInSyncedFolders && isWorkspaceTrusted && !deepnote.webExtension"
                 },
                 {
                     "command": "deepnote.manageIntegrations",

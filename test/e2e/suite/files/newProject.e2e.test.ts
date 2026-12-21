@@ -28,7 +28,7 @@ interface NewProjectCase {
     name: string;
     notebookName: string;
     projectFile: string;
-    seed?: { includes: string; path: string };
+    seeds: { includes: string; path: string }[];
     type: ProjectType;
 }
 
@@ -42,6 +42,7 @@ const CASES: NewProjectCase[] = [
         name: 'Quarterly Report',
         notebookName: 'Notebook 1',
         projectFile: 'quarterly-report.deepnote',
+        seeds: [],
         type: 'standard'
     },
     {
@@ -51,6 +52,7 @@ const CASES: NewProjectCase[] = [
         name: 'Scratch Pad',
         notebookName: 'Scratch Pad',
         projectFile: 'scratch-pad.deepnote',
+        seeds: [],
         type: 'notebook'
     },
     {
@@ -60,6 +62,7 @@ const CASES: NewProjectCase[] = [
         name: 'Research Agent',
         notebookName: 'Notebook 1',
         projectFile: 'research-agent.deepnote',
+        seeds: [],
         type: 'agent'
     },
     {
@@ -74,7 +77,7 @@ const CASES: NewProjectCase[] = [
         name: 'Sales Dashboard',
         notebookName: 'Notebook 1',
         projectFile: 'sales-dashboard/sales-dashboard.deepnote',
-        seed: { includes: '<h1>Untitled data app</h1>', path: 'sales-dashboard/_deepnote_static/index.html' },
+        seeds: [{ includes: '<h1>Untitled data app</h1>', path: 'sales-dashboard/_deepnote_static/index.html' }],
         type: 'data_app'
     },
     {
@@ -84,7 +87,7 @@ const CASES: NewProjectCase[] = [
         name: 'Churn Explorer',
         notebookName: 'Notebook 1',
         projectFile: 'churn-explorer/churn-explorer.deepnote',
-        seed: { includes: 'st.title("Untitled Streamlit app")', path: 'churn-explorer/app.py' },
+        seeds: [{ includes: 'st.title("Untitled Streamlit app")', path: 'churn-explorer/app.py' }],
         type: 'streamlit_app'
     }
 ];
@@ -178,10 +181,8 @@ describe('Deepnote — New Project writes the files of each project type', funct
                 type: testCase.type
             });
 
-            if (testCase.seed) {
-                expect(fs.readFileSync(path.join(tempDir, testCase.seed.path), 'utf8'), 'the app file').to.include(
-                    testCase.seed.includes
-                );
+            for (const seed of testCase.seeds) {
+                expect(fs.readFileSync(path.join(tempDir, seed.path), 'utf8'), seed.path).to.include(seed.includes);
             }
         });
     }

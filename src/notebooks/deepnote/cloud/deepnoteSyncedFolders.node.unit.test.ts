@@ -1,0 +1,273 @@
+import { findSyncManifestRoot } from '@deepnote/cloud-sync';
+import { assert } from 'chai';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as sinon from 'sinon';
+import { anything, instance, mock, when } from 'ts-mockito';
+import { EventEmitter, FileSystemWatcher, NotebookEditor, Uri, WorkspaceFolder } from 'vscode';
+
+import { IExtensionContext } from '../../../platform/common/types';
+import { logger } from '../../../platform/logging';
+import * as path from '../../../platform/vscode-path/path';
+import { waitForCondition } from '../../../test/common';
+import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../../test/vscode-mock';
+import { createMockNotebook } from '../deepnoteTestHelpers';
+import { DeepnoteSyncedFolders } from './deepnoteSyncedFolders.node';
+
+const CONTEXT_KEY = 'deepnote.activeNotebookInSyncedFolder';
+const WAIT_TIMEOUT = 1_000;
+
+suite('DeepnoteSyncedFolders', () => {
+    let tmp: string;
+    let syncedFolders: DeepnoteSyncedFolders;
+    let subscriptions: { dispose(): unknown }[];
+    let watcherEvents: Record<'onDidCreate' | 'onDidChange' | 'onDidDelete', EventEmitter<Uri>>;
+    let activeEditorEvents: EventEmitter<NotebookEditor | undefined>;
+    let executeCommand: sinon.SinonStub<[string, string, boolean], Promise<void>>;
+
+    async function addSyncedFolder(folder: string, projectIds: string[]): Promise<void> {
+        const dir = path.join(tmp, folder);
+        await fs.promises.mkdir(dir, { recursive: true });
+        const projects = Object.fromEntries(projectIds.map((id) => [id, { dir: id, notebooks: [], contentHash: id }]));
+        await fs.promises.writeFile(path.join(dir, '.deepnote-sync.json'), JSON.stringify({ version: 1, projects }));
+    }
+
+    async function addSymlinkManifest(folder: string): Promise<void> {
+        await fs.promises.mkdir(path.join(tmp, folder), { recursive: true });
+        await fs.promises.writeFile(path.join(tmp, 'real-manifest.json'), '{"version":1,"projects":{}}');
+        await fs.promises.symlink(path.join(tmp, 'real-manifest.json'), path.join(tmp, folder, '.deepnote-sync.json'));
+    }
+
+    function stubWorkspaceFolder(dir: string): void {
+        const folder: WorkspaceFolder = { uri: Uri.file(dir), name: 'ws', index: 0 };
+        when(mockedVSCodeNamespaces.workspace.getWorkspaceFolder(anything())).thenCall((uri: Uri) =>
+            uri.fsPath === dir || uri.fsPath.startsWith(dir + path.sep) ? folder : undefined
+        );
+    }
+
+    function file(relativePath: string): Uri {
+        return Uri.file(path.join(tmp, relativePath));
+    }
+
+    function notebookEditor(uri: Uri): NotebookEditor {
+        const editor = mock<NotebookEditor>();
+        when(editor.notebook).thenReturn(createMockNotebook({ uri: uri.with({ query: 'notebook=n1' }) }));
+
+        return instance(editor);
+    }
+
+    function contextKeyValues(): boolean[] {
+        return executeCommand.args.filter(([, key]) => key === CONTEXT_KEY).map(([, , value]) => value);
+    }
+
+    async function waitForContextKey(value: boolean): Promise<void> {
+        await waitForCondition(
+            () => contextKeyValues().at(-1) === value,
+            WAIT_TIMEOUT,
+            () => `${CONTEXT_KEY} was set to ${JSON.stringify(contextKeyValues())}, not ending with ${value}`
+        );
+    }
+
+    setup(async () => {
+        resetVSCodeMocks();
+        tmp = Uri.file(await fs.promises.mkdtemp(path.join(os.tmpdir(), 'deepnote-synced-folders-'))).fsPath;
+        assert.isUndefined(
+            await findSyncManifestRoot(tmp),
+            'A .deepnote-sync.json above the temp dir would put every file in a synced folder'
+        );
+        stubWorkspaceFolder(tmp);
+
+        watcherEvents = {
+            onDidCreate: new EventEmitter<Uri>(),
+            onDidChange: new EventEmitter<Uri>(),
+            onDidDelete: new EventEmitter<Uri>()
+        };
+        const watcher = mock<FileSystemWatcher>();
+        when(watcher.onDidCreate).thenReturn(watcherEvents.onDidCreate.event);
+        when(watcher.onDidChange).thenReturn(watcherEvents.onDidChange.event);
+        when(watcher.onDidDelete).thenReturn(watcherEvents.onDidDelete.event);
+        when(mockedVSCodeNamespaces.workspace.createFileSystemWatcher(anything())).thenReturn(instance(watcher));
+
+        activeEditorEvents = new EventEmitter<NotebookEditor | undefined>();
+        when(mockedVSCodeNamespaces.window.onDidChangeActiveNotebookEditor).thenReturn(activeEditorEvents.event);
+
+        executeCommand = sinon.stub<[string, string, boolean], Promise<void>>().resolves();
+        when(mockedVSCodeNamespaces.commands.executeCommand(anything(), anything(), anything())).thenCall(
+            executeCommand
+        );
+
+        subscriptions = [];
+        const context = mock<IExtensionContext>();
+        when(context.subscriptions).thenReturn(subscriptions);
+        syncedFolders = new DeepnoteSyncedFolders(instance(context));
+    });
+
+    teardown(async () => {
+        subscriptions.forEach((subscription) => subscription.dispose());
+        Object.values(watcherEvents).forEach((emitter) => emitter.dispose());
+        activeEditorEvents.dispose();
+        sinon.restore();
+        resetVSCodeMocks();
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    });
+
+    suite('findProjectSyncRoots', () => {
+        test('maps each project to the synced folder above one of its files whose manifest lists it', async () => {
+            await addSyncedFolder('synced', ['listed', 'listed-second-file']);
+
+            const roots = await syncedFolders.findProjectSyncRoots([
+                { projectId: 'listed', files: [file('synced/Listed/a.deepnote')] },
+                { projectId: 'not-listed', files: [file('synced/Other/b.deepnote')] },
+                {
+                    projectId: 'listed-second-file',
+                    files: [file('elsewhere/c.deepnote'), file('synced/Second/c.deepnote')]
+                },
+                { projectId: 'not-synced', files: [file('elsewhere/d.deepnote')] }
+            ]);
+
+            assert.deepStrictEqual([...roots].map(([projectId, root]) => [projectId, root.fsPath]).sort(), [
+                ['listed', path.join(tmp, 'synced')],
+                ['listed-second-file', path.join(tmp, 'synced')]
+            ]);
+        });
+
+        test('leaves out the projects of a manifest it cannot read, and logs it once', async () => {
+            await fs.promises.mkdir(path.join(tmp, 'broken'));
+            await fs.promises.writeFile(path.join(tmp, 'broken', '.deepnote-sync.json'), 'not json');
+            const warn = sinon.stub(logger, 'warn');
+
+            const roots = await syncedFolders.findProjectSyncRoots([
+                { projectId: 'a', files: [file('broken/A/a.deepnote')] },
+                { projectId: 'b', files: [file('broken/B/b.deepnote')] }
+            ]);
+
+            assert.strictEqual(roots.size, 0);
+            assert.isTrue(warn.calledOnce, `logged ${warn.callCount} warnings`);
+        });
+
+        test('still maps the other projects when the sync manifest above one project is a symbolic link', async () => {
+            await addSyncedFolder('synced', ['readable']);
+            await addSymlinkManifest('linked');
+
+            const roots = await syncedFolders.findProjectSyncRoots([
+                { projectId: 'linked', files: [file('linked/L/a.deepnote')] },
+                { projectId: 'readable', files: [file('synced/R/b.deepnote')] }
+            ]);
+
+            assert.deepStrictEqual(
+                [...roots].map(([projectId, root]) => [projectId, root.fsPath]),
+                [['readable', path.join(tmp, 'synced')]]
+            );
+        });
+    });
+
+    suite('the context key of the active notebook', () => {
+        test('is true for a Deepnote notebook in a synced folder and false after switching to one outside', async () => {
+            await addSyncedFolder('synced', []);
+            when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(
+                notebookEditor(file('synced/P/notebook.deepnote'))
+            );
+            syncedFolders.activate();
+            await waitForContextKey(true);
+
+            const outside = notebookEditor(file('outside/notebook.deepnote'));
+            when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(outside);
+            activeEditorEvents.fire(outside);
+
+            await waitForContextKey(false);
+        });
+
+        const manifestEdits = [
+            {
+                event: 'onDidCreate',
+                arrange: async () => undefined,
+                edit: () => addSyncedFolder('later', []),
+                keyBefore: false,
+                keyAfter: true
+            },
+            {
+                event: 'onDidChange',
+                arrange: () => addSyncedFolder('later', []),
+                edit: () => addSyncedFolder('later', ['p1']),
+                keyBefore: true,
+                keyAfter: true
+            },
+            {
+                event: 'onDidDelete',
+                arrange: () => addSyncedFolder('later', []),
+                edit: () => fs.promises.rm(path.join(tmp, 'later', '.deepnote-sync.json')),
+                keyBefore: true,
+                keyAfter: false
+            }
+        ] as const;
+
+        for (const { event, arrange, edit, keyBefore, keyAfter } of manifestEdits) {
+            test(`fires onDidChange and sets the key to ${keyAfter} on ${event} of the manifest above the notebook`, async () => {
+                await arrange();
+                when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(
+                    notebookEditor(file('later/P/notebook.deepnote'))
+                );
+                const onDidChange = sinon.spy();
+                subscriptions.push(syncedFolders.onDidChange(onDidChange));
+                syncedFolders.activate();
+                await waitForContextKey(keyBefore);
+
+                await edit();
+                watcherEvents[event].fire(file('later/.deepnote-sync.json'));
+
+                await waitForContextKey(keyAfter);
+                assert.isTrue(onDidChange.calledOnce);
+            });
+        }
+
+        const notebooksOutsideLocalSyncedFolders = [
+            {
+                name: 'is not a local file, though its path is in a synced folder',
+                arrange: () => addSyncedFolder('synced', []),
+                notebook: () => file('synced/P/notebook.deepnote').with({ scheme: 'vscode-vfs' })
+            },
+            {
+                name: 'is in a workspace folder inside a synced folder',
+                arrange: async () => {
+                    await addSyncedFolder('synced', []);
+                    stubWorkspaceFolder(path.join(tmp, 'synced', 'P'));
+                },
+                notebook: () => file('synced/P/notebook.deepnote')
+            },
+            {
+                name: 'is below a sync manifest that is a symbolic link',
+                arrange: () => addSymlinkManifest('linked'),
+                notebook: () => file('linked/P/notebook.deepnote')
+            }
+        ];
+
+        for (const { name, arrange, notebook } of notebooksOutsideLocalSyncedFolders) {
+            test(`is false for a notebook that ${name}`, async () => {
+                await arrange();
+                when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(notebookEditor(notebook()));
+
+                syncedFolders.activate();
+
+                await waitForContextKey(false);
+            });
+        }
+
+        test('ignores a lookup that finishes after a newer one started', async () => {
+            await addSyncedFolder('synced', []);
+            syncedFolders.activate();
+            await waitForContextKey(false);
+            executeCommand.resetHistory();
+
+            // The synced notebook's lookup stops at its folder, so it ends before the other walks up to the filesystem root.
+            const synced = notebookEditor(file('synced/notebook.deepnote'));
+            const outside = notebookEditor(file('outside/notebook.deepnote'));
+            when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(synced);
+            activeEditorEvents.fire(synced);
+            when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(outside);
+            activeEditorEvents.fire(outside);
+
+            await waitForContextKey(false);
+            assert.deepStrictEqual(contextKeyValues(), [false]);
+        });
+    });
+});

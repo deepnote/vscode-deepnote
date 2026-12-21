@@ -1,7 +1,17 @@
 import type { DeepnoteFile } from '@deepnote/blocks';
+import { findSyncManifestRoot } from '@deepnote/cloud-sync';
 import { assert } from 'chai';
-import { l10n, ThemeIcon } from 'vscode';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as sinon from 'sinon';
+import { anything, instance, mock, when } from 'ts-mockito';
+import { EventEmitter, l10n, ThemeIcon, Uri } from 'vscode';
 
+import { IExtensionContext } from '../../platform/common/types';
+import * as path from '../../platform/vscode-path/path';
+import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../test/vscode-mock';
+import { DeepnoteSyncedFolders } from './cloud/deepnoteSyncedFolders.node';
+import type { IDeepnoteSyncedFolders } from './cloud/types';
 import { createDeepnoteFile, createDeepnoteNotebook, createDeepnoteProject } from './deepnoteTestHelpers';
 import { DeepnoteTreeDataProvider, compareTreeItemsByLabel } from './deepnoteTreeDataProvider';
 import {
@@ -932,6 +942,82 @@ suite('DeepnoteTreeDataProvider', () => {
                 'with the init excluded, exactly one non-init notebook remains → leaf'
             );
             assert.strictEqual(files[0].label, 'Main', 'the leaf is labelled with the non-init notebook name');
+        });
+    });
+
+    suite('project groups in synced folders', () => {
+        let tmp: string;
+
+        function syncRootOf(item: DeepnoteTreeItem): string | undefined {
+            return item.extra.type === DeepnoteTreeItemType.ProjectGroup ? item.extra.data.syncRoot?.fsPath : undefined;
+        }
+
+        setup(async () => {
+            tmp = Uri.file(await fs.promises.mkdtemp(path.join(os.tmpdir(), 'deepnote-tree-synced-'))).fsPath;
+            assert.isUndefined(
+                await findSyncManifestRoot(tmp),
+                'A .deepnote-sync.json above the temp dir would put every file in a synced folder'
+            );
+        });
+
+        teardown(async () => {
+            resetVSCodeMocks();
+            await fs.promises.rm(tmp, { recursive: true, force: true });
+        });
+
+        test('marks the groups whose files are in a synced folder that lists their project', async () => {
+            const syncRoot = path.join(tmp, 'synced');
+            await fs.promises.mkdir(syncRoot);
+            await fs.promises.writeFile(
+                path.join(syncRoot, '.deepnote-sync.json'),
+                JSON.stringify({
+                    version: 1,
+                    projects: { 'synced-project': { dir: 'Synced', notebooks: [], contentHash: 'h' } }
+                })
+            );
+            when(mockedVSCodeNamespaces.workspace.getWorkspaceFolder(anything())).thenReturn({
+                uri: Uri.file(tmp),
+                name: 'ws',
+                index: 0
+            });
+            const context = mock<IExtensionContext>();
+            provider.dispose();
+            provider = new DeepnoteTreeDataProvider(undefined, new DeepnoteSyncedFolders(instance(context)));
+            const { cachedProjects } = internals(provider);
+            cachedProjects.set(
+                Uri.file(path.join(syncRoot, 'Synced', 'a.deepnote')).toString(),
+                makeSingleNotebookProject('synced-project', 'nb-a', 'Synced')
+            );
+            cachedProjects.set(
+                Uri.file(path.join(tmp, 'other', 'b.deepnote')).toString(),
+                makeSingleNotebookProject('other-project', 'nb-b', 'Other')
+            );
+
+            const groups = await internals(provider).getProjectGroups();
+
+            assert.deepStrictEqual(
+                groups.map((group) => [group.label, group.contextValue, syncRootOf(group)]),
+                [
+                    ['Other', 'projectGroup', undefined],
+                    ['Synced', 'projectGroup.synced', syncRoot]
+                ]
+            );
+        });
+
+        test('refreshes the tree when a sync manifest changes', () => {
+            const manifestChanges = new EventEmitter<void>();
+            const syncedFolders: IDeepnoteSyncedFolders = {
+                onDidChange: manifestChanges.event,
+                findProjectSyncRoots: async () => new Map()
+            };
+            provider.dispose();
+            provider = new DeepnoteTreeDataProvider(undefined, syncedFolders);
+            const onDidChangeTreeData = sinon.spy();
+            provider.onDidChangeTreeData(onDidChangeTreeData);
+
+            manifestChanges.fire();
+
+            assert.isTrue(onDidChangeTreeData.calledOnce);
         });
     });
 });

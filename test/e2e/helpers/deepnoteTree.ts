@@ -1,4 +1,4 @@
-import { By, SideBarView, VSBrowser, WebElement, type ViewItem } from 'vscode-extension-tester';
+import { By, Key, SideBarView, VSBrowser, WebElement, type ViewItem } from 'vscode-extension-tester';
 
 import { WORKBENCH_TIMEOUT } from './constants';
 import { openActivityBarView } from './views';
@@ -75,6 +75,34 @@ export async function findDeepnoteLeaf(
     await VSBrowser.instance.driver.sleep(800);
 
     return (await readDeepnoteTreeRows(section)).find((row) => row.label === label && row.isLeaf)?.item;
+}
+
+/** Right-clicks a tree item, reads the labels of its context menu, and closes the menu. */
+export async function readDeepnoteContextMenu(item: ViewItem): Promise<string[]> {
+    const driver = VSBrowser.instance.driver;
+
+    await driver.actions().contextClick(item).perform();
+    const labels = await driver.wait(
+        async () => {
+            const elements = await driver.findElements(By.css('.monaco-menu .action-label')).catch(() => []);
+            const texts = await Promise.all(elements.map((element) => element.getText().catch(() => '')));
+            const shown = texts.map((text) => text.trim()).filter((text) => text !== '');
+
+            return shown.length > 0 ? shown : undefined;
+        },
+        WORKBENCH_TIMEOUT,
+        'the context menu did not open'
+    );
+    // As in ExTester's ContextMenu.close: without releasing the input state, Escape can miss the menu.
+    await driver.actions().clear();
+    await driver.actions().sendKeys(Key.ESCAPE).perform();
+    await driver.wait(
+        async () => (await driver.findElements(By.css('.context-view .monaco-menu')).catch(() => [])).length === 0,
+        WORKBENCH_TIMEOUT,
+        'the context menu did not close'
+    );
+
+    return labels ?? [];
 }
 
 /**

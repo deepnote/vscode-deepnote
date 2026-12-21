@@ -10,10 +10,12 @@ import {
     FileSystemWatcher,
     ThemeIcon,
     commands,
-    l10n
+    l10n,
+    type Disposable
 } from 'vscode';
 import type { DeepnoteFile } from '@deepnote/blocks';
 
+import type { IDeepnoteSyncedFolders } from './cloud/types';
 import {
     DeepnoteTreeItem,
     DeepnoteTreeItemType,
@@ -55,15 +57,21 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
     private isInitialScanComplete: boolean = false;
     private initialScanPromise: Promise<void> | undefined;
     private readonly logger?: ILogger;
+    private readonly syncedFoldersSubscription: Disposable | undefined;
 
-    constructor(logger?: ILogger) {
+    constructor(
+        logger?: ILogger,
+        private readonly syncedFolders?: IDeepnoteSyncedFolders
+    ) {
         this.logger = logger;
         this.setupFileWatcher();
         this.updateContextKey();
+        this.syncedFoldersSubscription = syncedFolders?.onDidChange(() => this._onDidChangeTreeData.fire(undefined));
     }
 
     public dispose(): void {
         this.fileWatcher?.dispose();
+        this.syncedFoldersSubscription?.dispose();
         this._onDidChangeTreeData.dispose();
     }
 
@@ -227,7 +235,14 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
     /** Build the root-level `ProjectGroup` nodes; single-file groups are expanded. */
     private async getProjectGroups(): Promise<DeepnoteTreeItem[]> {
         const projectsByPath = await this.loadAllProjects();
-        const groups = this.buildProjectGroups(projectsByPath);
+        const builtGroups = this.buildProjectGroups(projectsByPath);
+        const syncRoots = await this.syncedFolders?.findProjectSyncRoots(
+            builtGroups.map(({ projectId, files }) => ({
+                projectId,
+                files: files.map(({ cacheKey }) => Uri.parse(cacheKey))
+            }))
+        );
+        const groups = builtGroups.map((group) => ({ ...group, syncRoot: syncRoots?.get(group.projectId) }));
 
         const groupItems: DeepnoteTreeItem[] = [];
 

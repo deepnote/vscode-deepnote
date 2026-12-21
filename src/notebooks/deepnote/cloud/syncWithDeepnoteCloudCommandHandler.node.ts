@@ -31,8 +31,10 @@ import { IExtensionContext } from '../../../platform/common/types';
 import { DeepnoteCloud } from '../../../platform/common/utils/localize';
 import { logger } from '../../../platform/logging';
 import { dirname, extUriBiasedIgnorePathCase, isEqual } from '../../../platform/vscode-path/resources';
+import { DeepnoteTreeItem, DeepnoteTreeItemType } from '../deepnoteTreeItem';
 import { getApiEndpoint } from '../importClient.node';
 import { showCloudError } from './cloudErrors.node';
+import { findSyncRootOfFile } from './deepnoteSyncedFolders.node';
 import { IDeepnoteApiTokenService, IDeepnoteCloudOperationLock, SyncWithDeepnoteCloudTarget } from './types';
 
 interface RootPickItem extends QuickPickItem {
@@ -75,6 +77,23 @@ function asSyncTarget(arg: unknown): SyncWithDeepnoteCloudTarget | undefined {
         typeof arg.allFiles === 'boolean'
     ) {
         return { root: arg.root, allFiles: arg.allFiles };
+    }
+}
+
+async function findMenuSyncRoot(arg: unknown): Promise<Uri | undefined> {
+    if (arg instanceof DeepnoteTreeItem && arg.extra.type === DeepnoteTreeItemType.ProjectGroup) {
+        return arg.extra.data.syncRoot;
+    }
+
+    // `notebook/toolbar` passes `{ notebookEditor: { notebookUri } }`.
+    if (
+        arg instanceof Object &&
+        'notebookEditor' in arg &&
+        arg.notebookEditor instanceof Object &&
+        'notebookUri' in arg.notebookEditor &&
+        arg.notebookEditor.notebookUri instanceof Uri
+    ) {
+        return findSyncRootOfFile(arg.notebookEditor.notebookUri);
     }
 }
 
@@ -122,6 +141,11 @@ export class SyncWithDeepnoteCloudCommandHandler implements IExtensionSyncActiva
     public activate(): void {
         this.extensionContext.subscriptions.push(
             commands.registerCommand(Commands.SyncWithDeepnoteCloud, this.syncWithDeepnoteCloud, this),
+            commands.registerCommand(
+                Commands.SyncContainingFolderWithDeepnoteCloud,
+                this.syncContainingFolderWithDeepnoteCloud,
+                this
+            ),
             commands.registerCommand(Commands.SyncNewFolderWithDeepnoteCloud, this.syncNewFolderWithDeepnoteCloud, this)
         );
     }
@@ -328,6 +352,16 @@ export class SyncWithDeepnoteCloudCommandHandler implements IExtensionSyncActiva
         if (choice === DeepnoteCloud.showLog) {
             await commands.executeCommand(Commands.ViewJupyterOutput);
         }
+    }
+
+    private async syncContainingFolderWithDeepnoteCloud(arg?: unknown): Promise<WorkspaceSyncResult | undefined> {
+        return this.runOneSyncAtATime(async () => {
+            const root = await findMenuSyncRoot(arg)
+                .then((menuRoot) => menuRoot ?? this.chooseSyncedRoot())
+                .catch(reportSyncFailure);
+
+            return root != null ? this.syncFolder(root, false) : undefined;
+        });
     }
 
     private async syncFolder(root: Uri, allFiles: boolean): Promise<WorkspaceSyncResult | undefined> {

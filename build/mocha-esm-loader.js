@@ -213,7 +213,8 @@ export async function load(url, context, nextLoad) {
                             }
                             return true;
                         },
-                        construct: (target, args) => new vsProxy[prop](...args),
+                        construct: (target, args, newTarget) =>
+                            Reflect.construct(vsProxy[prop], args, newTarget === proxyFn ? vsProxy[prop] : newTarget),
                         apply: (target, thisArg, args) => vsProxy[prop].apply(thisArg, args)
                     });
                     // Set the prototype property to enable proper inheritance

@@ -101,12 +101,13 @@ import { DeepnoteNewCellLanguageService } from './deepnote/deepnoteNewCellLangua
 import { DeepnoteCellCopyHandler } from './deepnote/deepnoteCellCopyHandler';
 import { DeepnoteApiTokenService } from './deepnote/cloud/deepnoteApiTokenService.node';
 import { DeepnoteCloudOperationLock } from './deepnote/cloud/deepnoteCloudOperationLock';
+import { DeepnoteSyncedFolders } from './deepnote/cloud/deepnoteSyncedFolders.node';
 import { PublishAppCommandHandler } from './deepnote/cloud/publishAppCommandHandler.node';
 import { AppPreviewCommandHandler } from './deepnote/appPreview/appPreviewCommandHandler.node';
 import { AppPreviewRunner } from './deepnote/appPreview/appPreviewRunner.node';
 import { IAppPreviewRunner } from './deepnote/appPreview/types';
 import { SyncWithDeepnoteCloudCommandHandler } from './deepnote/cloud/syncWithDeepnoteCloudCommandHandler.node';
-import { IDeepnoteApiTokenService, IDeepnoteCloudOperationLock } from './deepnote/cloud/types';
+import { IDeepnoteApiTokenService, IDeepnoteCloudOperationLock, IDeepnoteSyncedFolders } from './deepnote/cloud/types';
 import { OpenInDeepnoteHandler } from './deepnote/openInDeepnoteHandler.node';
 import { IntegrationEnvRefreshHandler } from './deepnote/integrations/integrationEnvRefreshHandler';
 import { IntegrationsEnvFileWatcher } from './deepnote/integrations/integrationsEnvFileWatcher.node';
@@ -241,6 +242,8 @@ export function registerTypes(serviceManager: IServiceManager, isDevMode: boolea
     serviceManager.addSingleton<IDeepnoteApiTokenService>(IDeepnoteApiTokenService, DeepnoteApiTokenService);
     serviceManager.addBinding(IDeepnoteApiTokenService, IExtensionSyncActivationService);
     serviceManager.addSingleton<IDeepnoteCloudOperationLock>(IDeepnoteCloudOperationLock, DeepnoteCloudOperationLock);
+    serviceManager.addSingleton<IDeepnoteSyncedFolders>(IDeepnoteSyncedFolders, DeepnoteSyncedFolders);
+    serviceManager.addBinding(IDeepnoteSyncedFolders, IExtensionSyncActivationService);
     serviceManager.addSingleton<IExtensionSyncActivationService>(
         IExtensionSyncActivationService,
         SyncWithDeepnoteCloudCommandHandler

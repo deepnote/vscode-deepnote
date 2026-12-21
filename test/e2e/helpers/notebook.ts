@@ -4,6 +4,9 @@ import { OUTPUT_FRAME_SWITCH_TIMEOUT, OUTPUT_POLL_INTERVAL, OUTPUT_SELECTOR, WOR
 import { dismissAllNotifications } from './notifications';
 
 const NO_KERNEL_LABEL = 'Select Kernel';
+const OPEN_IN_DEEPNOTE_BUTTON = '.notebook-toolbar-container a.action-label[aria-label="Open in Deepnote"]';
+const NOTEBOOK_TOOLBAR_SYNC_BUTTON =
+    '.notebook-toolbar-container a.action-label[aria-label="Sync with Deepnote Cloud"]';
 
 /**
  * Selenium errors carry a ~20-line `remoteStacktrace`, so logging the object on every expected
@@ -22,7 +25,8 @@ function describeRetryError(error: unknown): string {
 async function clickNotebookToolbarButton(
     notebookFileName: string,
     ariaLabel: string,
-    match: 'exact' | 'prefix' = 'exact'
+    match: 'exact' | 'prefix' = 'exact',
+    selector = `a.action-label[aria-label${match === 'prefix' ? '^=' : '='}"${ariaLabel}"]`
 ): Promise<void> {
     const driver = VSBrowser.instance.driver;
 
@@ -35,10 +39,7 @@ async function clickNotebookToolbarButton(
     await driver.wait(
         async () => {
             try {
-                const operator = match === 'prefix' ? '^=' : '=';
-                const [button] = await driver.findElements(
-                    By.css(`a.action-label[aria-label${operator}"${ariaLabel}"]`)
-                );
+                const [button] = await driver.findElements(By.css(selector));
                 if (!button) {
                     return false;
                 }
@@ -118,6 +119,27 @@ export async function clickInterrupt(notebookFileName: string): Promise<void> {
  */
 export async function clickRestartKernel(notebookFileName: string): Promise<void> {
     return clickNotebookToolbarButton(notebookFileName, 'Restart Kernel', 'prefix');
+}
+
+export async function clickSyncWithDeepnoteCloud(notebookFileName: string): Promise<void> {
+    return clickNotebookToolbarButton(
+        notebookFileName,
+        'Sync with Deepnote Cloud',
+        'exact',
+        NOTEBOOK_TOOLBAR_SYNC_BUTTON
+    );
+}
+
+/** Waits until the notebook toolbar, once rendered, shows or hides "Sync with Deepnote Cloud". */
+export async function waitForSyncWithDeepnoteCloudButton(shown: boolean): Promise<void> {
+    const driver = VSBrowser.instance.driver;
+    const isShown = async (selector: string) => (await driver.findElements(By.css(selector))).length > 0;
+
+    await driver.wait(
+        async () => (await isShown(OPEN_IN_DEEPNOTE_BUTTON)) && (await isShown(NOTEBOOK_TOOLBAR_SYNC_BUTTON)) === shown,
+        WORKBENCH_TIMEOUT,
+        `the notebook toolbar did not ${shown ? 'show' : 'hide'} "Sync with Deepnote Cloud"`
+    );
 }
 
 const CELL_STATUS_BAR_ITEM_SELECTOR = '.cell-statusbar-container .cell-status-item';

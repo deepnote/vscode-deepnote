@@ -50,6 +50,8 @@ function listPaths(paths: string[]): string {
 
 @injectable()
 export class PublishAppCommandHandler implements IExtensionSyncActivationService {
+    private publishesInProgress = 0;
+
     constructor(
         @inject(IDeepnoteApiTokenService) private readonly apiTokenService: IDeepnoteApiTokenService,
         @inject(IDeepnoteCloudOperationLock) private readonly operationLock: IDeepnoteCloudOperationLock,
@@ -155,7 +157,11 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
     }
 
     private async chooseTarget(folder: Uri, token: string): Promise<PublishTarget | undefined> {
-        const synced = await this.findSyncedProject(folder);
+        const synced = await this.findSyncedProject(folder).catch((error) => {
+            logger.warn('Could not read the sync manifest above the app folder', error);
+
+            return undefined;
+        });
         if (synced) {
             const choice = await window.showInformationMessage(
                 DeepnoteCloud.publishSavedPrompt(basename(folder), synced.projectName),
@@ -185,20 +191,12 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
     }
 
     private async findSyncedProject(folder: Uri): Promise<PublishAppSettings | undefined> {
-        let root: string | undefined;
-        let manifest: SyncManifest;
-        try {
-            root = await findSyncManifestRoot(getFilePath(folder));
-            if (!root) {
-                return undefined;
-            }
-            manifest = await loadSyncManifest(root);
-        } catch (error) {
-            logger.warn('Could not read the sync manifest above the app folder', error);
-
+        const root = await findSyncManifestRoot(getFilePath(folder));
+        if (!root) {
             return undefined;
         }
 
+        const manifest = await loadSyncManifest(root);
         const folderPath = relativePath(Uri.file(root), folder);
         if (folderPath === undefined) {
             return undefined;
@@ -249,6 +247,7 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
         let mirrorIncompleteRoot: string | undefined;
         let savingCreatedProject: Promise<void> | undefined;
         const publishing = async (): Promise<{ result: PublishAppResult } | { error: unknown }> => {
+            this.publishesInProgress++;
             try {
                 const result = await window.withProgress(
                     { location: ProgressLocation.Notification, title: DeepnoteCloud.publishing(basename(folder)) },
@@ -274,6 +273,8 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
                 return { result };
             } catch (error) {
                 return { error };
+            } finally {
+                this.publishesInProgress--;
             }
         };
         const outcome = syncRoot
@@ -463,15 +464,22 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             return;
         }
 
-        const token = await this.apiTokenService.getOrPromptToken(folder);
-        if (!token) {
+        let app: PublishAppSettings | undefined;
+        try {
+            app = (await this.findSyncedProject(folder)) ?? this.savedSettings()[folder.toString()];
+        } catch (error) {
+            void showCloudError(DeepnoteCloud.unpublishFailed, error, folder);
+
+            return;
+        }
+        if (!app) {
+            void window.showInformationMessage(DeepnoteCloud.noAppToUnpublish(basename(folder)));
+
             return;
         }
 
-        const app = (await this.findSyncedProject(folder)) ?? this.savedSettings()[folder.toString()];
-        if (!app) {
-            await window.showInformationMessage(DeepnoteCloud.noAppToUnpublish(basename(folder)));
-
+        const token = await this.apiTokenService.getOrPromptToken(folder);
+        if (!token) {
             return;
         }
 
@@ -484,17 +492,24 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             return;
         }
 
+        // publishApp marks the app published after its last upload, which would undo this.
+        if (this.publishesInProgress > 0) {
+            void window.showInformationMessage(DeepnoteCloud.cloudOperationInProgress);
+
+            return;
+        }
+
         try {
             await window.withProgress(
                 { location: ProgressLocation.Notification, title: DeepnoteCloud.unpublishing },
                 () => this.runUnpublishApp(getApiEndpoint(folder), token, app.projectId)
             );
         } catch (error) {
-            await showCloudError(DeepnoteCloud.unpublishFailed, error, folder);
+            void showCloudError(DeepnoteCloud.unpublishFailed, error, folder);
 
             return;
         }
 
-        await window.showInformationMessage(DeepnoteCloud.unpublishSucceeded);
+        void window.showInformationMessage(DeepnoteCloud.unpublishSucceeded);
     }
 }

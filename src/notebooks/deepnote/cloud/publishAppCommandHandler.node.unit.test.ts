@@ -886,6 +886,18 @@ suite('PublishAppCommandHandler', () => {
             ]);
         });
 
+        test('does not wait for the success message to be dismissed', async () => {
+            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+            when(win().showInformationMessage(anything())).thenReturn(new Promise<never>(() => undefined));
+
+            await unpublish(appFolder);
+
+            verify(
+                win().showInformationMessage('App unpublished. Only people who can edit the project can open it now.')
+            ).once();
+        });
+
         test('unpublishes the synced project that holds the folder, not a data app saved for the folder', async () => {
             await saveSettings(syncedAppFolder, { projectId: 'p-ops', projectName: 'Ops' });
             answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
@@ -893,6 +905,17 @@ suite('PublishAppCommandHandler', () => {
             await unpublish(syncedAppFolder);
 
             assert.deepStrictEqual(handler.runUnpublishAppStub.args, [['https://api.deepnote.com', 'tok', 'p1']]);
+        });
+
+        test('unpublishes nothing, not even a data app saved for the folder, when the sync manifest above it cannot be read', async () => {
+            await fs.promises.writeFile(path.join(tmp, 'root', '.deepnote-sync.json'), '{');
+            await saveSettings(syncedAppFolder, { projectId: 'p-sales', projectName: 'Sales' });
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+
+            await unpublish(syncedAppFolder);
+
+            assert.isTrue(handler.runUnpublishAppStub.notCalled);
+            assert.match(String(messages('Error')[0]), /^Unpublishing the app failed: The sync manifest at /);
         });
 
         test('changes nothing when the confirmation is dismissed', async () => {
@@ -916,12 +939,46 @@ suite('PublishAppCommandHandler', () => {
             assert.isTrue(handler.runUnpublishAppStub.notCalled);
         });
 
-        test('says so when no app has been published from the folder', async () => {
+        test('says so, without asking for a token, when no app has been published from the folder', async () => {
             await unpublish(appFolder);
 
             assert.deepStrictEqual(messages('Information'), [
                 'No app has been published from app in this workspace. If you published it another way, unpublish it in Deepnote.'
             ]);
+            verify(tokenService.getOrPromptToken(anything())).never();
+        });
+
+        test('refuses to unpublish while a publish is running, and unpublishes once it ends', async () => {
+            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+            answers.set(CONFIRM_SALES, 'Publish');
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+            handler.runPublishAppStub.callsFake(async () => {
+                await unpublish(appFolder);
+
+                return published();
+            });
+
+            await publish(appFolder);
+            await unpublish(appFolder);
+
+            assert.isTrue(handler.runUnpublishAppStub.calledOnce);
+            assert.deepStrictEqual(messages('Information'), [
+                CONFIRM_SALES,
+                'A sync or app publish with Deepnote Cloud is already in progress.',
+                'App unpublished. Only people who can edit the project can open it now.'
+            ]);
+        });
+
+        test('unpublishes after a publish that failed', async () => {
+            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+            answers.set(CONFIRM_SALES, 'Publish');
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+            handler.runPublishAppStub.rejects(new Error('boom'));
+
+            await publish(appFolder);
+            await unpublish(appFolder);
+
+            assert.isTrue(handler.runUnpublishAppStub.calledOnce);
         });
 
         test('reports a failure and does not claim the app is unpublished', async () => {

@@ -969,6 +969,26 @@ suite('PublishAppCommandHandler', () => {
             ]);
         });
 
+        test('refuses to publish while an unpublish is running, and publishes once it ends', async () => {
+            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+            answers.set(CONFIRM_SALES, 'Publish');
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+            handler.runUnpublishAppStub.callsFake(async () => {
+                await publish(appFolder);
+            });
+
+            await unpublish(appFolder);
+            await publish(appFolder);
+
+            assert.isTrue(handler.runPublishAppStub.calledOnce);
+            assert.deepStrictEqual(messages('Information'), [
+                CONFIRM_SALES,
+                'A sync or app publish with Deepnote Cloud is already in progress.',
+                'App unpublished. Only people who can edit the project can open it now.',
+                CONFIRM_SALES
+            ]);
+        });
+
         test('unpublishes after a publish that failed', async () => {
             await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
             answers.set(CONFIRM_SALES, 'Publish');

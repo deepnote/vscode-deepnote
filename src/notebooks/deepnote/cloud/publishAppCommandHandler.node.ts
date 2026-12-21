@@ -50,7 +50,8 @@ function listPaths(paths: string[]): string {
 
 @injectable()
 export class PublishAppCommandHandler implements IExtensionSyncActivationService {
-    private publishesInProgress = 0;
+    // publishApp marks the app published after its last upload, so a publish and an unpublish must not overlap.
+    private publishOrUnpublishInProgress = false;
 
     constructor(
         @inject(IDeepnoteApiTokenService) private readonly apiTokenService: IDeepnoteApiTokenService,
@@ -244,10 +245,16 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             return undefined;
         });
 
+        if (this.publishOrUnpublishInProgress) {
+            void window.showInformationMessage(DeepnoteCloud.cloudOperationInProgress);
+
+            return;
+        }
+
         let mirrorIncompleteRoot: string | undefined;
         let savingCreatedProject: Promise<void> | undefined;
         const publishing = async (): Promise<{ result: PublishAppResult } | { error: unknown }> => {
-            this.publishesInProgress++;
+            this.publishOrUnpublishInProgress = true;
             try {
                 const result = await window.withProgress(
                     { location: ProgressLocation.Notification, title: DeepnoteCloud.publishing(basename(folder)) },
@@ -274,7 +281,7 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             } catch (error) {
                 return { error };
             } finally {
-                this.publishesInProgress--;
+                this.publishOrUnpublishInProgress = false;
             }
         };
         const outcome = syncRoot
@@ -492,13 +499,13 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             return;
         }
 
-        // publishApp marks the app published after its last upload, which would undo this.
-        if (this.publishesInProgress > 0) {
+        if (this.publishOrUnpublishInProgress) {
             void window.showInformationMessage(DeepnoteCloud.cloudOperationInProgress);
 
             return;
         }
 
+        this.publishOrUnpublishInProgress = true;
         try {
             await window.withProgress(
                 { location: ProgressLocation.Notification, title: DeepnoteCloud.unpublishing },
@@ -508,6 +515,8 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             void showCloudError(DeepnoteCloud.unpublishFailed, error, folder);
 
             return;
+        } finally {
+            this.publishOrUnpublishInProgress = false;
         }
 
         void window.showInformationMessage(DeepnoteCloud.unpublishSucceeded);

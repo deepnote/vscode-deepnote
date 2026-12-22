@@ -1004,6 +1004,34 @@ suite('DeepnoteTreeDataProvider', () => {
             );
         });
 
+        test('keeps the synced folder found last when an earlier, slower lookup overlaps it', async () => {
+            const syncRoot = Uri.file('/workspace/synced');
+            const findProjectSyncRoots = sinon.stub<
+                Parameters<IDeepnoteSyncedFolders['findProjectSyncRoots']>,
+                ReturnType<IDeepnoteSyncedFolders['findProjectSyncRoots']>
+            >();
+            findProjectSyncRoots
+                .onFirstCall()
+                .callsFake(() => new Promise((resolve) => setImmediate(resolve, new Map())));
+            findProjectSyncRoots.onSecondCall().resolves(new Map([['synced-project', syncRoot]]));
+            provider.dispose();
+            provider = new DeepnoteTreeDataProvider(undefined, {
+                onDidChange: new EventEmitter<void>().event,
+                findProjectSyncRoots
+            });
+            internals(provider).cachedProjects.set(
+                Uri.file('/workspace/synced/a.deepnote').toString(),
+                makeSingleNotebookProject('synced-project', 'nb-a')
+            );
+
+            const [, [group]] = await Promise.all([
+                provider.findTreeItem('synced-project'),
+                internals(provider).getProjectGroups()
+            ]);
+
+            assert.deepStrictEqual([group.contextValue, syncRootOf(group)], ['projectGroup.synced', syncRoot.fsPath]);
+        });
+
         test('refreshes the tree when a sync manifest changes', () => {
             const manifestChanges = new EventEmitter<void>();
             const syncedFolders: IDeepnoteSyncedFolders = {

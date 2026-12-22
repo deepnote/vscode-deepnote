@@ -25,6 +25,7 @@ import {
     isSingleNotebookFile,
     resolveLeafNotebook
 } from './deepnoteTreeItem';
+import { PromiseChain } from '../../platform/common/utils/async';
 import { readDeepnoteProjectFile } from '../../platform/deepnote/deepnoteProjectFileReader';
 import type { DeepnoteNotebook } from '../../platform/deepnote/deepnoteTypes';
 import { ILogger } from '../../platform/logging/types';
@@ -54,6 +55,7 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
     private cachedProjects: Map<string /* uri.toString() */, DeepnoteFile> = new Map();
     private groupItemCache: Map<string /* projectId */, DeepnoteTreeItem> = new Map();
     private fileItemCache: Map<string /* uri.toString() */, DeepnoteTreeItem> = new Map();
+    private readonly groupBuilds = new PromiseChain();
     private isInitialScanComplete: boolean = false;
     private initialScanPromise: Promise<void> | undefined;
     private readonly logger?: ILogger;
@@ -232,8 +234,13 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
         }
     }
 
+    private getProjectGroups(): Promise<DeepnoteTreeItem[]> {
+        // Builds update the same cached items, so an older one that finishes last would leave outdated data in them.
+        return this.groupBuilds.chainFinally(() => this.buildGroupItems());
+    }
+
     /** Build the root-level `ProjectGroup` nodes; single-file groups are expanded. */
-    private async getProjectGroups(): Promise<DeepnoteTreeItem[]> {
+    private async buildGroupItems(): Promise<DeepnoteTreeItem[]> {
         const projectsByPath = await this.loadAllProjects();
         const builtGroups = this.buildProjectGroups(projectsByPath);
         const syncRoots = await this.syncedFolders?.findProjectSyncRoots(

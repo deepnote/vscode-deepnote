@@ -507,6 +507,15 @@ suite('SyncWithDeepnoteCloudCommandHandler', () => {
             verifyNoTokenRequested();
         });
 
+        test('syncs nothing from a project group whose synced folder is gone', async () => {
+            await fs.promises.rm(path.join(ws, 'b'), { recursive: true });
+
+            await syncContainingFolder(projectGroup(Uri.file(path.join(ws, 'b'))));
+
+            assert.deepStrictEqual(messages('Information'), [DeepnoteCloud.notInSyncedFolder]);
+            verifyNoTokenRequested();
+        });
+
         test('refuses to sync from the toolbar while another operation holds the lock', async () => {
             void lock.tryRunExclusive(() => new Promise<never>(() => undefined));
 

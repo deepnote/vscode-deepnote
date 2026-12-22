@@ -88,7 +88,10 @@ function asSyncTarget(arg: unknown): SyncWithDeepnoteCloudTarget | undefined {
 
 async function findMenuSyncRoot(arg: unknown): Promise<Uri | undefined> {
     if (arg instanceof DeepnoteTreeItem && arg.extra.type === DeepnoteTreeItemType.ProjectGroup) {
-        return arg.extra.data.syncRoot;
+        const { syncRoot } = arg.extra.data;
+
+        // VS Code may send no event for the manifest when its whole folder goes away, so the explorer can be outdated.
+        return syncRoot && (await hasSyncManifest(getFilePath(syncRoot))) ? syncRoot : undefined;
     }
 
     // `notebook/toolbar` passes `{ notebookEditor: { notebookUri } }`.

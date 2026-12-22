@@ -84,7 +84,7 @@ To start, run `Deepnote: Sync a New Folder with Deepnote Cloud…` from the Comm
 
 After that, run `Deepnote: Sync with Deepnote Cloud`, or click the sync button in the Deepnote explorer title bar. With one synced folder in your workspace, it syncs that folder. With several, it asks which one, listing the folder of the file you have open first. With none, it offers to sync a new folder.
 
-To sync the folder that holds a project or a notebook without being asked, right-click a synced project in the Deepnote explorer and choose `Sync with Deepnote Cloud`, or click `Sync with Deepnote Cloud` in the toolbar of a notebook in a synced folder. Both sync the whole synced folder, not only that project. A project with files in two synced folders has no menu entry, because its row can't tell which copy to sync; use the toolbar of one of its notebooks instead.
+To sync the folder that holds a project or a notebook without being asked, right-click a synced project in the Deepnote explorer and choose `Sync with Deepnote Cloud`, or click `Sync with Deepnote Cloud` in the toolbar of a notebook in a synced folder. Both sync the whole synced folder, not only that project. A project synced into two folders has no menu entry, because its row can't tell which copy to sync; use the toolbar of one of its notebooks instead.
 
 - Sync uses `DEEPNOTE_TOKEN` from a `.env` file in the synced folder, or the token saved with `Deepnote: Set API Token`.
 - The first sync into a folder downloads every project of your Deepnote workspace, one folder per project, and creates `.deepnote-sync.json`.

@@ -132,10 +132,14 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
     private async updateContextKey(): Promise<void> {
         // Lookups that overlap can finish out of order and leave the key at an outdated value.
         await this.contextKeyUpdates.queue(async () => {
-            const notebooks = await this.findVisibleNotebooksInSyncedFolders();
+            try {
+                const notebooks = await this.findVisibleNotebooksInSyncedFolders();
 
-            // The notebook toolbar's `resource` is its own notebook's URI, so each toolbar matches only its notebook.
-            await commands.executeCommand('setContext', NOTEBOOKS_IN_SYNCED_FOLDERS, notebooks);
+                // A notebook toolbar's `resource` is its notebook's URI, so each toolbar matches only its own notebook.
+                await commands.executeCommand('setContext', NOTEBOOKS_IN_SYNCED_FOLDERS, notebooks);
+            } catch (error) {
+                logger.warn(`Could not update the context key ${NOTEBOOKS_IN_SYNCED_FOLDERS}`, error);
+            }
         });
     }
 }

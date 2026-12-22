@@ -1,10 +1,17 @@
 import { injectable, inject } from 'inversify';
-import { commands, window, workspace, type TreeView, RelativePattern, Uri, l10n } from 'vscode';
-import { serializeDeepnoteFile, type DeepnoteBlock, type DeepnoteFile } from '@deepnote/blocks';
+import { commands, window, workspace, type QuickPickItem, type TreeView, RelativePattern, Uri, l10n } from 'vscode';
+import {
+    getProjectType,
+    serializeDeepnoteFile,
+    type DeepnoteBlock,
+    type DeepnoteFile,
+    type ProjectType
+} from '@deepnote/blocks';
 import { convertDeepnoteToJupyterNotebooks, convertIpynbFileToDeepnoteFile } from '@deepnote/convert';
 
 import { ITelemetryService } from '../../platform/analytics/types';
 import { IExtensionContext } from '../../platform/common/types';
+import { AGENT_MODEL_AUTO, AGENT_MODEL_METADATA_KEY } from './agentCellStatusBarProvider';
 import { DeepnoteTreeDataProvider } from './deepnoteTreeDataProvider';
 import {
     type DeepnoteTreeItem,
@@ -17,11 +24,16 @@ import {
 import { uuidUtils } from '../../platform/common/uuid';
 import { getFilePath } from '../../platform/common/platform/fs-paths';
 import type { DeepnoteNotebook } from '../../platform/deepnote/deepnoteTypes';
-import { Commands } from '../../platform/common/constants';
+import { Commands, EditorContexts } from '../../platform/common/constants';
+import { ContextKey } from '../../platform/common/contextKey';
+import { isFileNotFoundError } from '../../platform/common/platform/errors';
+import { DeepnoteProjectTypes } from '../../platform/common/utils/localize';
+import { noop } from '../../platform/common/utils/misc';
 import { flushNotebookDocumentIfDirty } from '../../platform/deepnote/deepnoteDocumentFlush';
 import { readDeepnoteProjectFile } from '../../platform/deepnote/deepnoteProjectFileReader';
 import { ILogger } from '../../platform/logging/types';
 import { buildSingleNotebookFile, buildSiblingNotebookFileUri } from './deepnoteNotebookFileFactory';
+import { APP_SEED_FILES, isSingleNotebookProject, PROJECT_TYPE_DISPLAY } from './deepnoteProjectTypes';
 import { deepnoteFileExists } from './deepnoteSiblingFileAllocator';
 import { isSnapshotFile } from './snapshots/snapshotFiles';
 
@@ -32,6 +44,18 @@ const DEEPNOTE_EXPLORER_VIEW_ID = 'deepnoteExplorer';
 // when that container is hidden or collapsed.
 const DEEPNOTE_EXPLORER_FOCUS_COMMAND = `${DEEPNOTE_EXPLORER_VIEW_ID}.focus`;
 
+const PROJECT_TYPES_IN_PICKER_ORDER = [
+    'standard',
+    'notebook',
+    'data_app',
+    'streamlit_app',
+    'agent'
+] as const satisfies ReadonlyArray<ProjectType>;
+
+interface ProjectTypeQuickPickItem extends QuickPickItem {
+    projectType: ProjectType;
+}
+
 /**
  * Manages the Deepnote explorer tree view and its commands. Sibling `.deepnote` files are grouped
  * by `project.id`; project-scoped commands span the group, notebook-scoped ones a single leaf/child.
@@ -39,6 +63,8 @@ const DEEPNOTE_EXPLORER_FOCUS_COMMAND = `${DEEPNOTE_EXPLORER_VIEW_ID}.focus`;
 
 @injectable()
 export class DeepnoteExplorerView {
+    private readonly singleNotebookContext = new ContextKey(EditorContexts.ActiveNotebookInSingleNotebookProject);
+    private singleNotebookContextRequest = 0;
     private treeView: TreeView<DeepnoteTreeItem>;
 
     constructor(
@@ -58,6 +84,23 @@ export class DeepnoteExplorerView {
         this.extensionContext.subscriptions.push(this.treeDataProvider);
 
         this.registerCommands();
+
+        const updateContextKey = () => {
+            this.updateSingleNotebookContextKey().catch(noop);
+        };
+
+        this.extensionContext.subscriptions.push(window.onDidChangeActiveNotebookEditor(updateContextKey));
+        // A sync, a git checkout or an external edit can change the open file's project type.
+        this.extensionContext.subscriptions.push(
+            this.treeDataProvider.onDidChangeProjectFile((changedFile) => {
+                const activeFile = window.activeNotebookEditor?.notebook.uri.with({ query: '', fragment: '' });
+
+                if (activeFile?.toString() === changedFile) {
+                    updateContextKey();
+                }
+            })
+        );
+        updateContextKey();
     }
 
     /** Refreshes the full tree; exposed so outside callers (e.g. the splitter) needn't reach into the provider. */
@@ -118,7 +161,8 @@ export class DeepnoteExplorerView {
      * Never appends to `project.notebooks`.
      * @param sourceUri A sibling file used as the source for project-level metadata
      * @param existingNames Notebook names already in use across the project group (for uniqueness)
-     * @returns Object with notebook id and name, or null if the user cancelled the name prompt
+     * @returns Object with notebook id and name, or null if the user cancelled the name prompt or the project's
+     * type allows only one notebook
      * @throws If `sourceUri` is not a readable Deepnote project file
      */
     public async createNotebookSiblingFile(
@@ -129,6 +173,10 @@ export class DeepnoteExplorerView {
 
         if (!sourceProject?.project) {
             throw new Error(l10n.t('Invalid Deepnote file format'));
+        }
+
+        if (await this.refuseInSingleNotebookProject(sourceProject)) {
+            return null;
         }
 
         const suggestedName = this.generateSuggestedNotebookName(existingNames);
@@ -234,6 +282,10 @@ export class DeepnoteExplorerView {
                 return 'failed';
             }
 
+            if (await this.refuseInSingleNotebookProject(projectData)) {
+                return 'cancelled';
+            }
+
             const targetNotebook = this.resolveTargetNotebook(treeItem, projectData);
 
             if (!targetNotebook) {
@@ -305,6 +357,10 @@ export class DeepnoteExplorerView {
                 await window.showErrorMessage(l10n.t('Invalid Deepnote file format'));
 
                 return 'failed';
+            }
+
+            if (await this.refuseInSingleNotebookProject(projectData)) {
+                return 'cancelled';
             }
 
             const targetNotebook = this.resolveTargetNotebook(treeItem, projectData);
@@ -869,10 +925,25 @@ export class DeepnoteExplorerView {
             return 'cancelled';
         }
 
+        const projectType = await this.promptForProjectType();
+
+        if (!projectType) {
+            return 'cancelled';
+        }
+
         try {
             const workspaceFolder = workspace.workspaceFolders[0];
-            const fileName = `${projectName.replace(/[^a-z0-9]/gi, '-').toLowerCase()}.deepnote`;
-            const fileUri = Uri.joinPath(workspaceFolder.uri, fileName);
+            const slug = projectName.replace(/[^a-z0-9]/gi, '-').toLowerCase();
+            const appSeed = APP_SEED_FILES[projectType];
+            const projectFolder = appSeed ? Uri.joinPath(workspaceFolder.uri, slug) : workspaceFolder.uri;
+            const fileName = `${slug}.deepnote`;
+            const fileUri = Uri.joinPath(projectFolder, fileName);
+
+            if (appSeed && (await this.folderExists(projectFolder))) {
+                await window.showErrorMessage(DeepnoteProjectTypes.folderExists(slug));
+
+                return 'failed';
+            }
 
             // Check if file already exists
             try {
@@ -887,17 +958,27 @@ export class DeepnoteExplorerView {
             const projectId = uuidUtils.generateUuid();
             const notebookId = uuidUtils.generateUuid();
 
-            const firstBlock: DeepnoteBlock = {
-                blockGroup: uuidUtils.generateUuid(),
-                content: '',
-                executionCount: 0,
-                id: uuidUtils.generateUuid(),
-                metadata: {},
-                outputs: [],
-                sortingKey: '0',
-                type: 'code',
-                version: 1
-            };
+            const firstBlock: DeepnoteBlock =
+                projectType === 'agent'
+                    ? {
+                          blockGroup: uuidUtils.generateUuid(),
+                          content: '',
+                          id: uuidUtils.generateUuid(),
+                          metadata: { [AGENT_MODEL_METADATA_KEY]: AGENT_MODEL_AUTO },
+                          sortingKey: '0',
+                          type: 'agent'
+                      }
+                    : {
+                          blockGroup: uuidUtils.generateUuid(),
+                          content: '',
+                          executionCount: 0,
+                          id: uuidUtils.generateUuid(),
+                          metadata: {},
+                          outputs: [],
+                          sortingKey: '0',
+                          type: 'code',
+                          version: 1
+                      };
 
             const projectData: DeepnoteFile = {
                 version: '1.0.0',
@@ -913,9 +994,10 @@ export class DeepnoteExplorerView {
                             blocks: [firstBlock],
                             executionMode: 'block',
                             id: notebookId,
-                            name: 'Notebook 1'
+                            name: projectType === 'notebook' ? projectName : 'Notebook 1'
                         }
-                    ]
+                    ],
+                    type: projectType
                 }
             };
 
@@ -923,7 +1005,28 @@ export class DeepnoteExplorerView {
             const encoder = new TextEncoder();
             const contentBuffer = encoder.encode(yamlContent);
 
-            await workspace.fs.writeFile(fileUri, contentBuffer);
+            try {
+                // Written before the project file, so the explorer never lists an app project without its app.
+                if (appSeed) {
+                    const seedUri = Uri.joinPath(projectFolder, appSeed.path);
+
+                    await workspace.fs.createDirectory(Uri.joinPath(seedUri, '..'));
+                    await workspace.fs.writeFile(seedUri, encoder.encode(appSeed.content));
+                }
+
+                await workspace.fs.writeFile(fileUri, contentBuffer);
+            } catch (error) {
+                if (appSeed) {
+                    const seedUri = Uri.joinPath(projectFolder, appSeed.path);
+
+                    // Never recursive, so that a folder with anything else in it is kept.
+                    for (const uri of [fileUri, seedUri, Uri.joinPath(seedUri, '..'), projectFolder]) {
+                        await workspace.fs.delete(uri, { recursive: false }).then(noop, noop);
+                    }
+                }
+
+                throw error;
+            }
 
             this.treeDataProvider.refresh();
 
@@ -942,6 +1045,66 @@ export class DeepnoteExplorerView {
 
             return 'failed';
         }
+    }
+
+    /** Throws when it cannot tell, because the app files of a folder taken for new are overwritten. */
+    private async folderExists(folder: Uri): Promise<boolean> {
+        try {
+            await workspace.fs.stat(folder);
+
+            return true;
+        } catch (error) {
+            if (isFileNotFoundError(error)) {
+                return false;
+            }
+
+            throw error;
+        }
+    }
+
+    private async promptForProjectType(): Promise<ProjectType | undefined> {
+        const items: ProjectTypeQuickPickItem[] = PROJECT_TYPES_IN_PICKER_ORDER.map((projectType) => ({
+            detail: PROJECT_TYPE_DISPLAY[projectType].detail,
+            label: PROJECT_TYPE_DISPLAY[projectType].label,
+            projectType
+        }));
+        const selected = await window.showQuickPick(items, {
+            placeHolder: DeepnoteProjectTypes.pickerPlaceholder,
+            title: DeepnoteProjectTypes.pickerTitle
+        });
+
+        return selected?.projectType;
+    }
+
+    private async refuseInSingleNotebookProject(file: DeepnoteFile): Promise<boolean> {
+        if (!isSingleNotebookProject(file)) {
+            return false;
+        }
+
+        const { label } = PROJECT_TYPE_DISPLAY[getProjectType(file.project)];
+        await window.showInformationMessage(DeepnoteProjectTypes.singleNotebookProject(label));
+
+        return true;
+    }
+
+    private async updateSingleNotebookContextKey(): Promise<void> {
+        const request = ++this.singleNotebookContextRequest;
+        const notebook = window.activeNotebookEditor?.notebook;
+        let isSingleNotebook = false;
+
+        if (notebook?.notebookType === 'deepnote') {
+            try {
+                isSingleNotebook = isSingleNotebookProject(await readDeepnoteProjectFile(notebook.uri));
+            } catch (error) {
+                this.logger.warn(`Failed to read the project type of ${notebook.uri.path}`, error);
+            }
+        }
+
+        if (request !== this.singleNotebookContextRequest) {
+            return;
+        }
+
+        await this.singleNotebookContext.set(isSingleNotebook);
     }
 
     private async newNotebook(): Promise<CommandOutcome> {

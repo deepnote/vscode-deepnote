@@ -99,6 +99,16 @@ suite('DeepnoteNotebookFileFactory', () => {
             assert.strictEqual(roundTripped.project.initNotebookId, 'init-notebook');
             assert.strictEqual(roundTripped.project.notebooks.length, 1);
         });
+
+        test('keeps the project type of the source file', () => {
+            const source = makeSource();
+            source.project.type = 'data_app';
+
+            const built = buildSingleNotebookFile(source, makeNotebook('nb-2', 'Second'));
+            const roundTripped = deserializeDeepnoteFile(serializeDeepnoteFile(built));
+
+            assert.strictEqual(roundTripped.project.type, 'data_app');
+        });
     });
 
     suite('buildSiblingNotebookFileUri', () => {

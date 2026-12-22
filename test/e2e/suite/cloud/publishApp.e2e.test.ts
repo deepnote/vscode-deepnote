@@ -24,6 +24,7 @@ import {
     emptyDir,
     openActivityBarView,
     openFolderViaDialog,
+    pickQuickPickItem,
     selectDeepnoteContextMenu,
     setApiToken
 } from '../../helpers';
@@ -45,46 +46,6 @@ const APP_FILE = path.join('.files', '_deepnote_static', 'index.html');
 interface PublishedProject {
     name: string;
     dataApp: { published: boolean; url: string } | null;
-}
-
-/**
- * VS Code reuses one quick-pick widget, so the previous quick pick can still be on screen until `placeHolder` shows.
- * Clicking an item while the list is being replaced can close the quick pick without accepting it, so the item is
- * filtered down to and accepted with Enter instead.
- */
-async function pick(placeHolder: string, label: string): Promise<string[]> {
-    const driver = VSBrowser.instance.driver;
-    const input = await InputBox.create(QUICK_PICK_TIMEOUT);
-    await driver.wait(
-        async () => (await input.getPlaceHolder().catch(() => '')) === placeHolder,
-        QUICK_PICK_TIMEOUT,
-        `the quick pick "${placeHolder}" did not open`
-    );
-    let listed: string[] = [];
-    await driver.wait(
-        async () => {
-            const items = await input.getQuickPicks().catch(() => []);
-            listed = await Promise.all(items.map((item) => item.getLabel().catch(() => '')));
-
-            return listed.includes(label);
-        },
-        QUICK_PICK_TIMEOUT,
-        `the quick pick "${placeHolder}" did not list "${label}"`
-    );
-
-    await input.setText(label);
-    await driver.wait(
-        async () => {
-            const items = await input.getQuickPicks().catch(() => []);
-
-            return items.length === 1 && (await items[0].getLabel().catch(() => '')) === label;
-        },
-        QUICK_PICK_TIMEOUT,
-        `"${label}" is not the only match in the quick pick "${placeHolder}"`
-    );
-    await input.confirm();
-
-    return listed;
 }
 
 async function enterNewAppName(name: string): Promise<void> {
@@ -291,7 +252,7 @@ describe('Deepnote Cloud — publishing an app to the mock Deepnote Cloud', func
 
         let listed: string[] = [];
         const outcome = await publishFromExplorer(path.basename(appDir), async () => {
-            listed = await pick(CHOOSE_PROJECT, PROJECT_NAME);
+            listed = await pickQuickPickItem(CHOOSE_PROJECT, PROJECT_NAME);
         });
 
         expect(listed).to.deep.equal([NEW_DATA_APP, PROJECT_NAME]);
@@ -308,7 +269,7 @@ describe('Deepnote Cloud — publishing an app to the mock Deepnote Cloud', func
         const appDir = addAppFolder('<h1>site v1</h1>');
         const folder = path.basename(appDir);
         await publishFromExplorer(folder, async () => {
-            await pick(CHOOSE_PROJECT, PROJECT_NAME);
+            await pickQuickPickItem(CHOOSE_PROJECT, PROJECT_NAME);
         });
         fs.writeFileSync(path.join(appDir, 'index.html'), '<h1>site v2</h1>');
 
@@ -325,7 +286,7 @@ describe('Deepnote Cloud — publishing an app to the mock Deepnote Cloud', func
         const appDir = addAppFolder('<h1>new app</h1>');
 
         const outcome = await publishFromExplorer(path.basename(appDir), async () => {
-            await pick(CHOOSE_PROJECT, NEW_DATA_APP);
+            await pickQuickPickItem(CHOOSE_PROJECT, NEW_DATA_APP);
             await enterNewAppName(NEW_APP_NAME);
         });
 

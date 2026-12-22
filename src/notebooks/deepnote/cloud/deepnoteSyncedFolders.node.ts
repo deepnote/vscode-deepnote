@@ -10,6 +10,7 @@ import { commands, Event, EventEmitter, Uri, window, workspace } from 'vscode';
 import { IExtensionSyncActivationService } from '../../../platform/activation/types';
 import { getFilePath } from '../../../platform/common/platform/fs-paths';
 import { IExtensionContext } from '../../../platform/common/types';
+import { Throttler } from '../../../platform/common/utils/async';
 import { logger } from '../../../platform/logging';
 import { dirname } from '../../../platform/vscode-path/resources';
 import { IDeepnoteSyncedFolders } from './types';
@@ -37,7 +38,7 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
     public readonly onDidChange: Event<void>;
 
     private readonly changeEmitter = new EventEmitter<void>();
-    private latestContextKeyRequest = 0;
+    private readonly contextKeyUpdates = new Throttler();
 
     constructor(@inject(IExtensionContext) private readonly extensionContext: IExtensionContext) {
         this.onDidChange = this.changeEmitter.event;
@@ -129,12 +130,12 @@ export class DeepnoteSyncedFolders implements IDeepnoteSyncedFolders, IExtension
     }
 
     private async updateContextKey(): Promise<void> {
-        const request = ++this.latestContextKeyRequest;
-        const notebooks = await this.findVisibleNotebooksInSyncedFolders();
+        // Lookups that overlap can finish out of order and leave the key at an outdated value.
+        await this.contextKeyUpdates.queue(async () => {
+            const notebooks = await this.findVisibleNotebooksInSyncedFolders();
 
-        if (request === this.latestContextKeyRequest) {
             // The notebook toolbar's `resource` is its own notebook's URI, so each toolbar matches only its notebook.
             await commands.executeCommand('setContext', NOTEBOOKS_IN_SYNCED_FOLDERS, notebooks);
-        }
+        });
     }
 }

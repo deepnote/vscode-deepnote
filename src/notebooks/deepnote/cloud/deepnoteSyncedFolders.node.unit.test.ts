@@ -306,18 +306,22 @@ suite('DeepnoteSyncedFolders', () => {
             });
         }
 
-        test('ignores a lookup that finishes after a newer one started', async () => {
+        test('ends on the newest notebook when the lookup of the one shown before it is slower', async () => {
             await addSyncedFolder('synced', []);
+            // This lookup walks up to the filesystem root, while the synced notebook's stops at its own folder.
+            when(mockedVSCodeNamespaces.window.visibleNotebookEditors).thenReturn([
+                notebookEditor(file('outside/notebook.deepnote'))
+            ]);
+
             syncedFolders.activate();
-            await waitForContextKey([]);
-            executeCommand.resetHistory();
-
-            // The synced notebook's lookup stops at its folder, so it ends before the other walks up to the filesystem root.
             showNotebooks(notebookEditor(file('synced/notebook.deepnote')));
-            showNotebooks(notebookEditor(file('outside/notebook.deepnote')));
 
-            await waitForContextKey([]);
-            assert.deepStrictEqual(contextKeyValues(), [[]]);
+            await waitForCondition(
+                () => contextKeyValues().length === 2,
+                WAIT_TIMEOUT,
+                () => `expected two values of ${CONTEXT_KEY}; got ${JSON.stringify(contextKeyValues())}`
+            );
+            await waitForContextKey([file('synced/notebook.deepnote')]);
         });
     });
 });

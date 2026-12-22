@@ -1,10 +1,19 @@
-import { deserializeDeepnoteFile, ExecutableBlock, serializeDeepnoteFile, type DeepnoteFile } from '@deepnote/blocks';
+import {
+    deserializeDeepnoteFile,
+    ExecutableBlock,
+    serializeDeepnoteFile,
+    type DeepnoteFile,
+    type ProjectType
+} from '@deepnote/blocks';
 import { assert, expect } from 'chai';
 import esmock from 'esmock';
 import * as sinon from 'sinon';
-import { anything, deepEqual, instance, mock, verify, when } from 'ts-mockito';
+import { anything, capture, deepEqual, instance, mock, verify, when } from 'ts-mockito';
 import {
+    EventEmitter,
+    FileSystemError,
     FileType,
+    TreeItemCollapsibleState,
     Uri,
     workspace,
     type FileStat,
@@ -17,11 +26,19 @@ import { stringify as yamlStringify } from 'yaml';
 
 import { DeepnoteExplorerView } from './deepnoteExplorerView';
 import { DeepnoteTreeDataProvider } from './deepnoteTreeDataProvider';
-import { createWorkspaceFolder } from './deepnoteTestHelpers';
+import {
+    createDeepnoteFile,
+    createDeepnoteNotebook,
+    createDeepnoteProject,
+    createWorkspaceFolder
+} from './deepnoteTestHelpers';
 import { DeepnoteTreeItem, DeepnoteTreeItemType, type DeepnoteTreeItemContext } from './deepnoteTreeItem';
 import { ITelemetryService } from '../../platform/analytics/types';
-import { Commands } from '../../platform/common/constants';
+import { Commands, EditorContexts } from '../../platform/common/constants';
 import type { IExtensionContext } from '../../platform/common/types';
+import { createDeferred } from '../../platform/common/utils/async';
+import { DeepnoteProjectTypes } from '../../platform/common/utils/localize';
+import { waitForCondition } from '../../test/common';
 import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../test/vscode-mock';
 import { ILogger } from '../../platform/logging/types';
 import * as uuidModule from '../../platform/common/uuid';
@@ -109,6 +126,12 @@ function stubNotebookEditor(): NotebookEditor {
 function stubShowQuickPick(item: { label: string; value: string }): void {
     when(mockedVSCodeNamespaces.window.showQuickPick(anything(), anything())).thenReturn(
         Promise.resolve(item) as never
+    );
+}
+
+function stubProjectTypePicker(projectType: ProjectType | undefined): void {
+    when(mockedVSCodeNamespaces.window.showQuickPick(anything(), anything())).thenCall(
+        async (items: { projectType: ProjectType }[]) => items.find((item) => item.projectType === projectType)
     );
 }
 
@@ -349,6 +372,125 @@ suite('DeepnoteExplorerView', () => {
     });
 });
 
+suite('DeepnoteExplorerView - New Notebook toolbar button', () => {
+    const dataApp = serializedProject('data_app');
+    const standardProject = serializedProject('standard');
+    let activeEditorChanged: EventEmitter<NotebookEditor | undefined>;
+    let mockFS: typeof workspace.fs;
+    let setHidden: sinon.SinonStub<[command: string, key: string, hidden: boolean], Promise<void>>;
+    let treeDataProvider: DeepnoteTreeDataProvider;
+
+    function serializedProject(type: ProjectType): Buffer {
+        return Buffer.from(serializeDeepnoteFile(createDeepnoteFile({ project: createDeepnoteProject({ type }) })));
+    }
+
+    async function waitForHidden(hidden: boolean): Promise<void> {
+        await waitForCondition(
+            async () => setHidden.lastCall?.args[2] === hidden,
+            1_000,
+            () => `New Notebook should ${hidden ? 'be hidden' : 'be shown'}`,
+            5
+        );
+    }
+
+    setup(() => {
+        resetVSCodeMocks();
+
+        activeEditorChanged = new EventEmitter<NotebookEditor | undefined>();
+        when(mockedVSCodeNamespaces.window.onDidChangeActiveNotebookEditor).thenReturn(activeEditorChanged.event);
+        when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(stubNotebookEditor());
+
+        mockFS = mock<typeof workspace.fs>();
+        when(mockedVSCodeNamespaces.workspace.fs).thenReturn(instance(mockFS));
+
+        setHidden = sinon.stub();
+        setHidden.resolves();
+        when(
+            mockedVSCodeNamespaces.commands.executeCommand(
+                'setContext',
+                EditorContexts.ActiveNotebookInSingleNotebookProject,
+                anything()
+            )
+        ).thenCall(setHidden);
+
+        const logger = createMockLogger();
+        treeDataProvider = new DeepnoteTreeDataProvider(logger);
+    });
+
+    teardown(() => {
+        activeEditorChanged.dispose();
+        treeDataProvider.dispose();
+        resetVSCodeMocks();
+    });
+
+    function activate(): void {
+        new DeepnoteExplorerView(
+            makeExtensionContext(),
+            createMockLogger(),
+            treeDataProvider,
+            instance(mock<ITelemetryService>())
+        ).activate();
+    }
+
+    test('is hidden for a single-notebook project, and shown again when a standard project becomes active', async () => {
+        when(mockFS.readFile(anything())).thenReturn(Promise.resolve(dataApp), Promise.resolve(standardProject));
+
+        activate();
+        await waitForHidden(true);
+
+        activeEditorChanged.fire(stubNotebookEditor());
+        await waitForHidden(false);
+    });
+
+    test('is shown again when the project file cannot be read', async () => {
+        when(mockFS.readFile(anything())).thenReturn(Promise.resolve(dataApp), Promise.resolve(Buffer.from('not: [')));
+
+        activate();
+        await waitForHidden(true);
+
+        activeEditorChanged.fire(stubNotebookEditor());
+        await waitForHidden(false);
+    });
+
+    test('is hidden once the open file gets a single-notebook type on disk', async () => {
+        when(mockFS.readFile(anything())).thenReturn(Promise.resolve(standardProject), Promise.resolve(dataApp));
+
+        activate();
+        await waitForHidden(false);
+
+        treeDataProvider.refreshProject(stubNotebookEditor().notebook.uri.toString());
+        await waitForHidden(true);
+    });
+
+    test('does not read the open file again when another file changes', async () => {
+        when(mockFS.readFile(anything())).thenReturn(Promise.resolve(standardProject));
+
+        activate();
+        await waitForHidden(false);
+
+        treeDataProvider.refreshProject('file:///test/other.deepnote');
+
+        verify(mockFS.readFile(anything())).once();
+    });
+
+    test('ignores a slow read that finishes after a newer one', async () => {
+        const slowRead = createDeferred<Uint8Array>();
+        when(mockFS.readFile(anything())).thenReturn(slowRead.promise, Promise.resolve(dataApp));
+
+        activate();
+        treeDataProvider.refreshProject(stubNotebookEditor().notebook.uri.toString());
+        await waitForHidden(true);
+
+        slowRead.resolve(standardProject);
+        await new Promise((resolve) => setImmediate(resolve));
+
+        assert.deepStrictEqual(
+            setHidden.args.map(([, , hidden]) => hidden),
+            [true]
+        );
+    });
+});
+
 suite('DeepnoteExplorerView - Empty State Commands', () => {
     let explorerView: DeepnoteExplorerView;
     let mockContext: IExtensionContext;
@@ -404,6 +546,36 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
     });
 
     suite('newProject', () => {
+        setup(() => {
+            stubProjectTypePicker('standard');
+        });
+
+        function stubNewSalesProject(
+            projectType: ProjectType | undefined,
+            existingPaths = ['/workspace']
+        ): typeof workspace.fs {
+            const mockFS = mock<typeof workspace.fs>();
+
+            when(mockFS.stat(anything())).thenCall(async (uri: Uri) => {
+                if (!existingPaths.includes(uri.path)) {
+                    throw FileSystemError.FileNotFound(uri);
+                }
+
+                return fileStat;
+            });
+            when(mockFS.createDirectory(anything())).thenResolve();
+            when(mockFS.delete(anything(), anything())).thenResolve();
+            when(mockFS.writeFile(anything(), anything())).thenResolve();
+            when(mockedVSCodeNamespaces.workspace.fs).thenReturn(instance(mockFS));
+            when(mockedVSCodeNamespaces.workspace.workspaceFolders).thenReturn([
+                createWorkspaceFolder(Uri.file('/workspace'))
+            ]);
+            when(mockedVSCodeNamespaces.window.showInputBox(anything())).thenReturn(Promise.resolve('Sales'));
+            stubProjectTypePicker(projectType);
+
+            return mockFS;
+        }
+
         test('should create a new project with valid input', async () => {
             const projectName = 'My Test Project';
             const sanitizedFileName = 'my-test-project.deepnote';
@@ -462,10 +634,184 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
             expect(projectData.metadata.modifiedAt).to.exist;
             expect(projectData.project.id).to.equal(projectId);
             expect(projectData.project.name).to.equal(projectName);
+            expect(projectData.project.type).to.equal('standard');
             expect(projectData.project.notebooks).to.have.lengthOf(1);
             expect(projectData.project.notebooks[0].id).to.equal(notebookId);
             expect(projectData.project.notebooks[0].name).to.equal('Notebook 1');
             expect(projectData.project.notebooks[0].blocks).to.have.lengthOf(1);
+        });
+
+        test('names the notebook of a notebook project after the project', async () => {
+            const mockFS = stubNewSalesProject('notebook');
+
+            await handlerFor(Commands.NewProject)();
+
+            const [uri, content] = capture(mockFS.writeFile).last();
+            const { project } = deserializeDeepnoteFile(Buffer.from(content).toString('utf8'));
+            assert.strictEqual(uri.path, '/workspace/sales.deepnote');
+            assert.strictEqual(project.type, 'notebook');
+            assert.deepStrictEqual(
+                project.notebooks.map((notebook) => notebook.name),
+                ['Sales']
+            );
+        });
+
+        test('starts the notebook of an agent project with only an empty agent block', async () => {
+            const mockFS = stubNewSalesProject('agent');
+
+            await handlerFor(Commands.NewProject)();
+
+            const [uri, content] = capture(mockFS.writeFile).last();
+            const { project } = deserializeDeepnoteFile(Buffer.from(content).toString('utf8'));
+            assert.strictEqual(uri.path, '/workspace/sales.deepnote');
+            assert.strictEqual(project.type, 'agent');
+            assert.strictEqual(project.notebooks[0].name, 'Notebook 1');
+            assert.deepStrictEqual(
+                project.notebooks[0].blocks.map(({ content, metadata, type }) => ({ content, metadata, type })),
+                [{ content: '', metadata: { deepnote_agent_model: 'auto' }, type: 'agent' }]
+            );
+        });
+
+        test('creates a data app in its own folder, with its page written before the project file', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+
+            await handlerFor(Commands.NewProject)();
+
+            const [folderUri] = capture(mockFS.createDirectory).last();
+            const [pageUri, page] = capture(mockFS.writeFile).first();
+            const [projectUri, content] = capture(mockFS.writeFile).last();
+            const { project } = deserializeDeepnoteFile(Buffer.from(content).toString('utf8'));
+            assert.strictEqual(folderUri.path, '/workspace/sales/_deepnote_static');
+            assert.strictEqual(pageUri.path, '/workspace/sales/_deepnote_static/index.html');
+            assert.include(Buffer.from(page).toString('utf8'), '<title>Untitled data app</title>');
+            assert.strictEqual(projectUri.path, '/workspace/sales/sales.deepnote');
+            assert.strictEqual(project.type, 'data_app');
+            assert.strictEqual(project.notebooks[0].name, 'Notebook 1');
+        });
+
+        test('creates a Streamlit app in its own folder, with its entrypoint written before the project file', async () => {
+            const mockFS = stubNewSalesProject('streamlit_app');
+
+            await handlerFor(Commands.NewProject)();
+
+            const [folderUri] = capture(mockFS.createDirectory).last();
+            const [entrypointUri, entrypoint] = capture(mockFS.writeFile).first();
+            const [projectUri, content] = capture(mockFS.writeFile).last();
+            const { project } = deserializeDeepnoteFile(Buffer.from(content).toString('utf8'));
+            assert.strictEqual(folderUri.path, '/workspace/sales');
+            assert.strictEqual(entrypointUri.path, '/workspace/sales/app.py');
+            assert.strictEqual(
+                Buffer.from(entrypoint).toString('utf8'),
+                'import streamlit as st\n\nst.title("Untitled Streamlit app")\n'
+            );
+            assert.strictEqual(projectUri.path, '/workspace/sales/sales.deepnote');
+            assert.strictEqual(project.type, 'streamlit_app');
+        });
+
+        test('writes nothing, and is tracked as failed, when the folder of a new app already exists', async () => {
+            const mockFS = stubNewSalesProject('data_app', ['/workspace', '/workspace/sales']);
+
+            await handlerFor(Commands.NewProject)();
+
+            verify(mockedVSCodeNamespaces.window.showErrorMessage(DeepnoteProjectTypes.folderExists('sales'))).once();
+            verify(mockFS.createDirectory(anything())).never();
+            verify(mockFS.writeFile(anything(), anything())).never();
+            verify(
+                mockAnalyticsMock.trackEvent(
+                    deepEqual({ eventName: 'create_project', properties: { outcome: 'failed' } })
+                )
+            ).once();
+        });
+
+        test('removes the new app folder when the project file cannot be written, so the name can be used again', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockFS.writeFile(anything(), anything())).thenCall(async (uri: Uri) => {
+                if (uri.path.endsWith('.deepnote')) {
+                    throw new Error('Disk full');
+                }
+            });
+
+            await handlerFor(Commands.NewProject)();
+
+            verify(mockFS.delete(anything(), deepEqual({ recursive: false }))).times(4);
+            assert.deepStrictEqual(
+                [0, 1, 2, 3].map((index) => capture(mockFS.delete).byCallIndex(index)[0].path),
+                [
+                    '/workspace/sales/sales.deepnote',
+                    '/workspace/sales/_deepnote_static/index.html',
+                    '/workspace/sales/_deepnote_static',
+                    '/workspace/sales'
+                ]
+            );
+            const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
+            assert.include(message, 'Disk full');
+        });
+
+        test('reports why the app file could not be written, even when the cleanup fails too', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockFS.createDirectory(anything())).thenReject(new Error('Disk full'));
+            when(mockFS.delete(anything(), anything())).thenReject(new Error('Nothing to delete'));
+
+            await handlerFor(Commands.NewProject)();
+
+            verify(mockFS.delete(anything(), anything())).times(4);
+            const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
+            assert.include(message, 'Disk full');
+        });
+
+        test('keeps the new app when only opening its notebook fails', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockedVSCodeNamespaces.workspace.openNotebookDocument(anything())).thenReject(
+                new Error('Cannot open')
+            );
+
+            await handlerFor(Commands.NewProject)();
+
+            verify(mockFS.delete(anything(), anything())).never();
+        });
+
+        test('touches nothing when it cannot tell whether the app folder exists', async () => {
+            const mockFS = stubNewSalesProject('data_app');
+            when(mockFS.stat(anything())).thenReject(FileSystemError.Unavailable('Drive offline'));
+
+            await handlerFor(Commands.NewProject)();
+
+            const [message] = capture(mockedVSCodeNamespaces.window.showErrorMessage).last();
+            assert.include(message, 'Drive offline');
+            verify(mockFS.createDirectory(anything())).never();
+            verify(mockFS.writeFile(anything(), anything())).never();
+            verify(mockFS.delete(anything(), anything())).never();
+        });
+
+        test('offers the project types in order', async () => {
+            stubNewSalesProject('standard');
+
+            await handlerFor(Commands.NewProject)();
+
+            const [items] = capture(mockedVSCodeNamespaces.window.showQuickPick).last();
+            assert.deepStrictEqual(
+                (await items).map((item) => item.label),
+                [
+                    DeepnoteProjectTypes.standard,
+                    DeepnoteProjectTypes.notebook,
+                    DeepnoteProjectTypes.dataApp,
+                    DeepnoteProjectTypes.streamlitApp,
+                    DeepnoteProjectTypes.agent
+                ]
+            );
+        });
+
+        test('writes nothing, and is tracked as cancelled, when the project type picker is dismissed', async () => {
+            const mockFS = stubNewSalesProject(undefined);
+
+            await handlerFor(Commands.NewProject)();
+
+            verify(mockFS.writeFile(anything(), anything())).never();
+            verify(
+                mockAnalyticsMock.trackEvent(
+                    deepEqual({ eventName: 'create_project', properties: { outcome: 'cancelled' } })
+                )
+            ).once();
         });
 
         test('should sanitize project name for filename', async () => {
@@ -589,6 +935,7 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
 
             expect(errorMessage).to.exist;
             expect(errorMessage).to.include('Permission denied');
+            verify(mockFS.delete(anything(), anything())).never();
         });
 
         test('should return early if user cancels input', async () => {
@@ -608,6 +955,101 @@ suite('DeepnoteExplorerView - Empty State Commands', () => {
 
             expect(writeFileCalled).to.be.false;
         });
+    });
+
+    suite('single-notebook projects', () => {
+        const context = { filePath: '/workspace/sales/sales.deepnote', projectId: 'project-1' };
+        const dataApp = createDeepnoteFile({ project: createDeepnoteProject({ type: 'data_app' }) });
+        const fileItem = new DeepnoteTreeItem(
+            context,
+            { type: DeepnoteTreeItemType.ProjectFile, data: dataApp },
+            TreeItemCollapsibleState.None
+        );
+        const groupItem = new DeepnoteTreeItem(
+            context,
+            {
+                type: DeepnoteTreeItemType.ProjectGroup,
+                data: {
+                    projectId: context.projectId,
+                    projectName: 'Sales',
+                    files: [{ filePath: context.filePath, cacheKey: 'sales', project: dataApp }]
+                }
+            },
+            TreeItemCollapsibleState.None
+        );
+        const refusal = DeepnoteProjectTypes.singleNotebookProject(DeepnoteProjectTypes.dataApp);
+        let mockFS: typeof workspace.fs;
+
+        function stubProjectFile(file: DeepnoteFile): void {
+            mockFS = mock<typeof workspace.fs>();
+            when(mockFS.readFile(anything())).thenReturn(Promise.resolve(Buffer.from(serializeDeepnoteFile(file))));
+            when(mockedVSCodeNamespaces.workspace.fs).thenReturn(instance(mockFS));
+        }
+
+        function verifyRefused(): void {
+            verify(mockedVSCodeNamespaces.window.showInformationMessage(refusal)).once();
+            verify(mockedVSCodeNamespaces.window.showInputBox(anything())).never();
+            verify(mockedVSCodeNamespaces.window.showWarningMessage(anything(), anything(), anything())).never();
+            verify(mockFS.writeFile(anything(), anything())).never();
+            verify(mockFS.delete(anything(), anything())).never();
+        }
+
+        const refusedCommands = [
+            {
+                command: Commands.NewNotebook,
+                args: [],
+                event: { eventName: 'create_notebook', properties: { outcome: 'cancelled', source: 'toolbar' } }
+            },
+            {
+                command: Commands.AddNotebookToProject,
+                args: [groupItem],
+                event: { eventName: 'create_notebook', properties: { outcome: 'cancelled', source: 'project_menu' } }
+            },
+            {
+                command: Commands.DuplicateNotebook,
+                args: [fileItem],
+                event: { eventName: 'duplicate_notebook', properties: { outcome: 'cancelled' } }
+            },
+            {
+                command: Commands.DeleteNotebook,
+                args: [fileItem],
+                event: { eventName: 'delete_notebook', properties: { outcome: 'cancelled' } }
+            }
+        ] as const;
+
+        for (const { args, command, event } of refusedCommands) {
+            test(`${command} is refused, and tracked as cancelled`, async () => {
+                stubProjectFile(dataApp);
+                when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(stubNotebookEditor());
+
+                await handlerFor(command)(...args);
+
+                verifyRefused();
+                verify(mockAnalyticsMock.trackEvent(deepEqual(event))).once();
+            });
+        }
+
+        for (const method of ['deleteNotebook', 'duplicateNotebook'] as const) {
+            test(`${method} is refused for one notebook of a legacy multi-notebook file`, async () => {
+                const notebook = createDeepnoteNotebook({ id: 'notebook-1' });
+                const notebooks = [notebook, createDeepnoteNotebook({ id: 'notebook-2' })];
+                stubProjectFile(
+                    createDeepnoteFile({ project: createDeepnoteProject({ notebooks, type: 'data_app' }) })
+                );
+
+                const outcome = await explorerView[method](
+                    new DeepnoteTreeItem(
+                        { ...context, notebookId: notebook.id },
+                        { type: DeepnoteTreeItemType.Notebook, data: notebook },
+                        TreeItemCollapsibleState.None
+                    )
+                );
+
+                assert.strictEqual(outcome, 'cancelled');
+                verifyRefused();
+                verify(mockedVSCodeNamespaces.window.showWarningMessage(anything(), anything(), anything())).never();
+            });
+        }
     });
 
     suite('importNotebook', () => {

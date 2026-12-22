@@ -43,6 +43,9 @@ export function compareTreeItemsByLabel(a: DeepnoteTreeItem, b: DeepnoteTreeItem
  * Groups re-derive from the URI-keyed `cachedProjects` per read, so refreshes fire a full-tree change.
  */
 export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeItem> {
+    private readonly _onDidChangeProjectFile = new EventEmitter<string /* uri.toString() */>();
+    readonly onDidChangeProjectFile = this._onDidChangeProjectFile.event;
+
     private _onDidChangeTreeData: EventEmitter<DeepnoteTreeItem | undefined | null | void> = new EventEmitter<
         DeepnoteTreeItem | undefined | null | void
     >();
@@ -64,6 +67,7 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
 
     public dispose(): void {
         this.fileWatcher?.dispose();
+        this._onDidChangeProjectFile.dispose();
         this._onDidChangeTreeData.dispose();
     }
 
@@ -85,6 +89,7 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
         this.cachedProjects.delete(cacheKey);
         this.fileItemCache.delete(cacheKey);
         this._onDidChangeTreeData.fire(undefined);
+        this._onDidChangeProjectFile.fire(cacheKey);
     }
 
     /**
@@ -432,9 +437,7 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
                 return;
             }
 
-            this.cachedProjects.delete(uri.toString());
-            this.fileItemCache.delete(uri.toString());
-            this._onDidChangeTreeData.fire(undefined);
+            this.refreshProject(uri.toString());
         });
 
         this.fileWatcher.onDidDelete((uri) => {
@@ -442,9 +445,7 @@ export class DeepnoteTreeDataProvider implements TreeDataProvider<DeepnoteTreeIt
                 return;
             }
 
-            this.cachedProjects.delete(uri.toString());
-            this.fileItemCache.delete(uri.toString());
-            this._onDidChangeTreeData.fire(undefined);
+            this.refreshProject(uri.toString());
         });
     }
 

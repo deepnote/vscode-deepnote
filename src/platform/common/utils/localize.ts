@@ -1440,6 +1440,31 @@ export namespace DeepnoteAppPreview {
     );
 }
 
+export namespace DeepnoteProjectTypes {
+    export const standard = l10n.t('Project');
+    export const standardDetail = l10n.t('Holds any number of notebooks.');
+    export const notebook = l10n.t('Notebook');
+    export const notebookDetail = l10n.t('One notebook, named after the project.');
+    export const agent = l10n.t('Agent');
+    export const agentDetail = l10n.t('One notebook that ends with an agent block.');
+    export const dataApp = l10n.t('Data app');
+    export const dataAppDetail = l10n.t('One notebook and an HTML page in _deepnote_static/.');
+    export const streamlitApp = l10n.t('Streamlit app');
+    export const streamlitAppDetail = l10n.t('One notebook and a Streamlit app in app.py.');
+    export const pickerTitle = l10n.t('Project type');
+    export const pickerPlaceholder = l10n.t('Choose what kind of project to create');
+    export const singleNotebookProject = (typeLabel: string) =>
+        l10n.t('{0} projects hold exactly one notebook.', typeLabel);
+    export const folderExists = (name: string) =>
+        l10n.t('A folder named "{0}" already exists in this workspace.', name);
+    export const groupTooltip = (projectName: string) => l10n.t('Deepnote Project: {0}', projectName);
+    export const typedGroupTooltip = (projectName: string, typeLabel: string) =>
+        l10n.t('Deepnote Project: {0} ({1})', projectName, typeLabel);
+    export const fileCount = (count: number) => (count === 1 ? l10n.t('1 file') : l10n.t('{0} files', count));
+    export const typedFileCount = (typeLabel: string, fileCountText: string) =>
+        l10n.t('{0} · {1}', typeLabel, fileCountText);
+}
+
 export namespace SelectInputSettings {
     export const title = l10n.t('Select Input Settings');
     export const allowMultipleValues = l10n.t('Allow to select multiple values');

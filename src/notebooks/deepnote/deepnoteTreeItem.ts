@@ -1,6 +1,9 @@
 import { TreeItem, TreeItemCollapsibleState, ThemeIcon, type Uri } from 'vscode';
 import type { DeepnoteNotebook } from '../../platform/deepnote/deepnoteTypes';
-import { DeepnoteFile } from '@deepnote/blocks';
+import { DeepnoteFile, getProjectType, isSingleNotebookProjectType } from '@deepnote/blocks';
+
+import { DeepnoteProjectTypes } from '../../platform/common/utils/localize';
+import { isSingleNotebookProject, PROJECT_TYPE_DISPLAY } from './deepnoteProjectTypes';
 
 /**
  * Tree item types: `ProjectGroup` (one per `project.id`) → `ProjectFile` (one `.deepnote` file,
@@ -118,13 +121,23 @@ export function applyVisualFields(item: DeepnoteTreeItem): void {
 
     if (item.extra.type === DeepnoteTreeItemType.ProjectGroup) {
         const group = item.extra.data;
-        const fileCount = group.files?.length ?? 0;
+        const fileCountText = DeepnoteProjectTypes.fileCount(group.files?.length ?? 0);
+        const projectType = getProjectType(group.files?.[0]?.project.project ?? {});
+        const { icon, label: typeLabel } = PROJECT_TYPE_DISPLAY[projectType];
+        const isSingleNotebook = isSingleNotebookProjectType(projectType);
 
-        item.contextValue = group.syncRoot ? 'projectGroup.synced' : 'projectGroup';
+        item.contextValue = isSingleNotebook ? 'projectGroup.singleNotebook' : 'projectGroup';
+        if (group.syncRoot) {
+            item.contextValue += '.synced';
+        }
         item.label = group.projectName || 'Untitled Project';
-        item.tooltip = `Deepnote Project: ${group.projectName}`;
-        item.description = `${fileCount} file${fileCount !== 1 ? 's' : ''}`;
-        item.iconPath = new ThemeIcon('folder');
+        item.tooltip = isSingleNotebook
+            ? DeepnoteProjectTypes.typedGroupTooltip(group.projectName, typeLabel)
+            : DeepnoteProjectTypes.groupTooltip(group.projectName);
+        item.description = isSingleNotebook
+            ? DeepnoteProjectTypes.typedFileCount(typeLabel, fileCountText)
+            : fileCountText;
+        item.iconPath = new ThemeIcon(icon);
         item.command = undefined;
 
         return;
@@ -138,7 +151,7 @@ export function applyVisualFields(item: DeepnoteTreeItem): void {
             const notebook = resolveLeafNotebook(project);
             const blockCount = notebook?.blocks?.length ?? 0;
 
-            item.contextValue = 'notebookFile';
+            item.contextValue = isSingleNotebookProject(project) ? 'notebookFile.singleNotebook' : 'notebookFile';
             item.label = notebook?.name || 'Untitled Notebook';
             item.tooltip = `Notebook: ${notebook?.name ?? ''}\nFile: ${item.context.filePath}`;
             item.description = `${blockCount} cell${blockCount !== 1 ? 's' : ''}`;

@@ -94,6 +94,7 @@
         "slugifies",
         "slugify",
         "sqlalchemy",
+        "streamlit",
         "taskkill",
         "testdb",
         "testproject",

@@ -22,6 +22,7 @@ import {
     getNonInitNotebooks,
     ProjectGroupData
 } from './deepnoteTreeItem';
+import { DeepnoteProjectTypes } from '../../platform/common/utils/localize';
 import type { DeepnoteNotebook } from '../../platform/deepnote/deepnoteTypes';
 
 /**
@@ -517,6 +518,24 @@ suite('DeepnoteTreeDataProvider', () => {
             assert.isUndefined(item.command, 'a project group is a container, not directly openable');
         });
 
+        test('ProjectGroup of a data app → the type in its icon, description, tooltip and context value', () => {
+            const project = makeSingleNotebookProject('group-1', 'nb-a');
+            project.project.type = 'data_app';
+            const group: ProjectGroupData = {
+                projectId: 'group-1',
+                projectName: 'Sales',
+                files: [{ filePath: '/a.deepnote', cacheKey: 'a', project }]
+            };
+            const item = makeItem(DeepnoteTreeItemType.ProjectGroup, { filePath: '', projectId: 'group-1' }, group);
+
+            applyVisualFields(item);
+
+            assert.strictEqual(item.contextValue, 'projectGroup.singleNotebook');
+            assert.strictEqual(item.tooltip, `Deepnote Project: Sales (${DeepnoteProjectTypes.dataApp})`);
+            assert.strictEqual(item.description, `${DeepnoteProjectTypes.dataApp} · 1 file`);
+            assert.strictEqual(iconId(item), 'dashboard');
+        });
+
         test('ProjectFile single-notebook leaf → file-code icon and an open command carrying the leaf notebook id', () => {
             const project = makeSingleNotebookProject('proj-1', 'nb-1', 'Leaf Project');
             const item = makeItem(
@@ -972,7 +991,10 @@ suite('DeepnoteTreeDataProvider', () => {
                 path.join(syncRoot, '.deepnote-sync.json'),
                 JSON.stringify({
                     version: 1,
-                    projects: { 'synced-project': { dir: 'Synced', notebooks: [], contentHash: 'h' } }
+                    projects: {
+                        'synced-app': { dir: 'Synced app', notebooks: [], contentHash: 'h' },
+                        'synced-project': { dir: 'Synced', notebooks: [], contentHash: 'h' }
+                    }
                 })
             );
             when(mockedVSCodeNamespaces.workspace.getWorkspaceFolder(anything())).thenReturn({
@@ -992,6 +1014,9 @@ suite('DeepnoteTreeDataProvider', () => {
                 Uri.file(path.join(tmp, 'other', 'b.deepnote')).toString(),
                 makeSingleNotebookProject('other-project', 'nb-b', 'Other')
             );
+            const syncedApp = makeSingleNotebookProject('synced-app', 'nb-c', 'Synced app');
+            syncedApp.project.type = 'data_app';
+            cachedProjects.set(Uri.file(path.join(syncRoot, 'Synced app', 'c.deepnote')).toString(), syncedApp);
 
             const groups = await internals(provider).getProjectGroups();
 
@@ -999,7 +1024,8 @@ suite('DeepnoteTreeDataProvider', () => {
                 groups.map((group) => [group.label, group.contextValue, syncRootOf(group)]),
                 [
                     ['Other', 'projectGroup', undefined],
-                    ['Synced', 'projectGroup.synced', syncRoot]
+                    ['Synced', 'projectGroup.synced', syncRoot],
+                    ['Synced app', 'projectGroup.singleNotebook.synced', syncRoot]
                 ]
             );
         });

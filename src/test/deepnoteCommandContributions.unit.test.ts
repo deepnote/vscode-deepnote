@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import * as fs from 'fs';
+import { EditorContexts } from '../platform/common/constants';
 import * as path from '../platform/vscode-path/path';
 import { EXTENSION_ROOT_DIR_FOR_TESTS } from './constants.node';
 
@@ -84,6 +85,42 @@ suite('Deepnote command contributions (package.json)', () => {
 
         expect(entry?.when).to.equal(`${DEEPNOTE_NOTEBOOK_CLAUSE} && isWorkspaceTrusted`);
         expect(commandsById.get('deepnote.selectExistingJupyterServer')?.icon).to.be.a('string');
+    });
+
+    test('single-notebook projects are not offered adding, duplicating or deleting notebooks', () => {
+        const commandsOfferedFor = (contextValue: string) =>
+            menus['view/item/context']
+                .filter((entry) => entry.when?.match(/viewItem == [\w.]+/g)?.includes(`viewItem == ${contextValue}`))
+                .map((entry) => entry.command);
+        const newNotebook = menus['notebook/toolbar'].find((entry) => entry.command === 'deepnote.newNotebook');
+
+        expect(commandsOfferedFor('projectGroup')).to.have.members([
+            'deepnote.addNotebookToProject',
+            'deepnote.renameProject'
+        ]);
+        expect(commandsOfferedFor('projectGroup.synced')).to.have.members([
+            'deepnote.addNotebookToProject',
+            'deepnote.renameProject',
+            'deepnote.syncContainingFolderWithDeepnoteCloud'
+        ]);
+        expect(commandsOfferedFor('projectGroup.singleNotebook')).to.have.members(['deepnote.renameProject']);
+        expect(commandsOfferedFor('projectGroup.singleNotebook.synced')).to.have.members([
+            'deepnote.renameProject',
+            'deepnote.syncContainingFolderWithDeepnoteCloud'
+        ]);
+        expect(commandsOfferedFor('notebookFile')).to.have.members([
+            'deepnote.renameNotebook',
+            'deepnote.duplicateNotebook',
+            'deepnote.exportNotebook',
+            'deepnote.deleteNotebook'
+        ]);
+        expect(commandsOfferedFor('notebookFile.singleNotebook')).to.have.members([
+            'deepnote.renameNotebook',
+            'deepnote.exportNotebook'
+        ]);
+        expect(newNotebook?.when).to.equal(
+            `${DEEPNOTE_NOTEBOOK_CLAUSE} && !${EditorContexts.ActiveNotebookInSingleNotebookProject}`
+        );
     });
 
     test('Restart Kernel is surfaced in the notebook toolbar for Deepnote notebooks', () => {

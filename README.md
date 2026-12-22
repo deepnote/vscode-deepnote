@@ -62,7 +62,7 @@ Open the Command Palette (`Cmd+Shift+P` or `Ctrl+Shift+P`) and type `Deepnote` t
 | `Deepnote: Reveal in Explorer`                     | Show active notebook information in the explorer                        |
 | `Deepnote: Show Project Explorer`                  | Show the Deepnote sidebar and select the active notebook when available |
 | `Deepnote: Manage Integrations`                    | Configure database connections and credentials                          |
-| `Deepnote: New Project`                            | Create a new Deepnote project                                           |
+| `Deepnote: New Project`                            | Create a new Deepnote project of a chosen type                          |
 | `Deepnote: Import Notebook`                        | Import an existing notebook into your project                           |
 | `Deepnote: Set API Token`                          | Save a Deepnote API token for syncing and publishing                    |
 | `Deepnote: Clear API Token`                        | Remove the saved Deepnote API token                                     |
@@ -73,6 +73,22 @@ Open the Command Palette (`Cmd+Shift+P` or `Ctrl+Shift+P`) and type `Deepnote` t
 | `Notebook: Select Notebook Kernel`                 | Select or switch kernels within your notebook                           |
 | `Notebook: Change Cell Language`                   | Change the language of the cell currently in focus                      |
 | `Deepnote: Enable Snapshots`                       | Enable snapshot mode for the current workspace                          |
+
+### Project types
+
+`Deepnote: New Project` asks for the project's name, then its type:
+
+| Type          | What it holds                                        |
+| ------------- | ---------------------------------------------------- |
+| Project       | Any number of notebooks                              |
+| Notebook      | One notebook, named after the project                |
+| Data app      | One notebook and an HTML page in `_deepnote_static/` |
+| Streamlit app | One notebook and a Streamlit app in `app.py`         |
+| Agent         | One notebook that ends with an agent block           |
+
+- Data apps and Streamlit apps are created in a folder of their own, named after the project. Creating one fails when that folder already exists.
+- Projects of every type except Project hold exactly one notebook, so the Deepnote explorer and the notebook toolbar do not offer adding, duplicating or deleting notebooks for them.
+- The type is stored as `project.type` in each `.deepnote` file. A file without it belongs to a standard project.
 
 ### Running a notebook on an existing Jupyter server
 

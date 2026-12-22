@@ -286,7 +286,7 @@ describe('Deepnote Cloud — publishing an app to the mock Deepnote Cloud', func
         addCloudProject(PROJECT_ID, FIXTURE);
         const folder = path.basename(addAppFolder('<h1>site v1</h1>'));
         await publishFromExplorer(folder, async () => {
-            await pick(CHOOSE_PROJECT, PROJECT_NAME);
+            await pickQuickPickItem(CHOOSE_PROJECT, PROJECT_NAME);
         });
 
         await selectDeepnoteContextMenu(await findExplorerItem(folder), 'Unpublish App…');

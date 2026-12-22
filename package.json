@@ -53,7 +53,8 @@
         "onLanguageModelTool:deepnote_notebook_install_packages",
         "onLanguageModelTool:deepnote_notebook_list_packages",
         "onNotebook:deepnote",
-        "onNotebook:interactive"
+        "onNotebook:interactive",
+        "workspaceContains:**/*.deepnote"
     ],
     "main": "./dist/extension.node.js",
     "browser": "./dist/extension.web.bundle.js",

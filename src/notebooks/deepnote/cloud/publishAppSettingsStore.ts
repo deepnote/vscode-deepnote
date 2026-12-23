@@ -6,7 +6,7 @@ import { extUriBiasedIgnorePathCase } from '../../../platform/vscode-path/resour
 
 const SETTINGS_STATE_KEY = 'deepnote.publishApp.folderSettings';
 
-export type PublishAppSettings = { projectId: string; projectName: string; appUrl?: string };
+export type PublishAppSettings = { appUrl?: string; projectId: string; projectName: string };
 export type PublishedApp = PublishAppSettings & { appUrl: string };
 
 @injectable()

@@ -128,6 +128,7 @@ Run `Deepnote: Publish App…` from the Command Palette, or right-click a folder
 - Each file of the folder replaces the app file at the same path in Deepnote. Files you delete from the folder are not deleted in Deepnote and stay published; delete them in Deepnote.
 - Only data app projects can be published to. When the folder is inside a synced project, the app goes to that project after one confirmation, and publishing fails if it is not a data app. Otherwise you choose one of your workspace's data apps, or "New Data App…" to create a data app project with the name you enter.
 - The data app is remembered per folder, so publishing the folder again asks only for one confirmation, with "Change Settings…" to choose again.
+- While a file from a folder published in this workspace is active, the status bar shows the app's name. Click it to open or copy the app URL.
 - To unpublish the app, run `Deepnote: Unpublish App…`, or right-click the folder and choose `Unpublish App…`. It applies to the synced project the folder is in, or else to the data app remembered for the folder. After that, only people who can edit the project can open the app. Its files stay in the project, and you can publish it again. A public app also stops being public, and publishing it again does not make it public.
 - A data app calls Deepnote with a short-lived token scoped to the person viewing it, never your personal token.
 - Publishing needs "Allow static file sharing in projects" turned on in the workspace settings.

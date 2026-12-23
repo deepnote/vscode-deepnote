@@ -279,6 +279,7 @@ export namespace Commands {
     export const SyncWithDeepnoteCloud = 'deepnote.syncWithDeepnoteCloud';
     export const SyncNewFolderWithDeepnoteCloud = 'deepnote.syncNewFolderWithDeepnoteCloud';
     export const PublishApp = 'deepnote.publishApp';
+    export const UnpublishApp = 'deepnote.unpublishApp';
     export const PreviewApp = 'deepnote.previewApp';
     export const ExportAsPythonScript = 'deepnote.exportAsPythonScript';
     export const ExportToHTML = 'deepnote.exportToHTML';

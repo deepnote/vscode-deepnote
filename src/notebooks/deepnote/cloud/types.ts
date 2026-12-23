@@ -1,4 +1,4 @@
-import { Uri } from 'vscode';
+import { Event, Uri } from 'vscode';
 
 export const IDeepnoteApiTokenService = Symbol('IDeepnoteApiTokenService');
 export interface IDeepnoteApiTokenService {
@@ -29,6 +29,19 @@ export interface IDeepnoteCloudOperationLock {
      * instead of `run` and resolves to `undefined`.
      */
     tryRunExclusive<T>(run: () => Promise<T>, onBusy?: () => void): Promise<T | undefined>;
+}
+
+export const IDeepnoteSyncedFolders = Symbol('IDeepnoteSyncedFolders');
+/** Registered on the desktop target only: sync manifests are read with Node's file system. */
+export interface IDeepnoteSyncedFolders {
+    /** Fires when a sync manifest in the workspace is created, changed or deleted, or workspace folders change. */
+    readonly onDidChange: Event<void>;
+
+    /**
+     * Maps each project ID to the synced folder in the workspace, above one of its files, whose sync manifest lists the
+     * project. Leaves out projects in no such folder or in several, and logs the manifests it cannot read. Never rejects.
+     */
+    findProjectSyncRoots(projects: readonly { projectId: string; files: readonly Uri[] }[]): Promise<Map<string, Uri>>;
 }
 
 /** The argument of `deepnote.syncWithDeepnoteCloud` that syncs `root` without asking for a folder. */

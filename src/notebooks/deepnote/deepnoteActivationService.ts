@@ -6,6 +6,7 @@ import { ITelemetryService } from '../../platform/analytics/types';
 import { IExtensionContext } from '../../platform/common/types';
 import { ILogger } from '../../platform/logging/types';
 import { IDeepnoteNotebookManager } from '../types';
+import { IDeepnoteSyncedFolders } from './cloud/types';
 import { DeepnoteNotebookSerializer } from './deepnoteSerializer';
 import { DeepnoteExplorerView } from './deepnoteExplorerView';
 import { IDeepnoteNotebookInterpreters } from './deepnoteNotebookInterpreters';
@@ -46,7 +47,8 @@ export class DeepnoteActivationService implements IExtensionSyncActivationServic
         // Registered on the desktop target only; on web there is no interpreter to carry over.
         @inject(IDeepnoteNotebookInterpreters)
         @optional()
-        private readonly notebookInterpreters?: IDeepnoteNotebookInterpreters
+        private readonly notebookInterpreters?: IDeepnoteNotebookInterpreters,
+        @inject(IDeepnoteSyncedFolders) @optional() private readonly syncedFolders?: IDeepnoteSyncedFolders
     ) {
         this.integrationManager = integrationManager;
     }
@@ -60,7 +62,7 @@ export class DeepnoteActivationService implements IExtensionSyncActivationServic
         this.explorerView = new DeepnoteExplorerView(
             this.extensionContext,
             this.logger,
-            new DeepnoteTreeDataProvider(this.logger),
+            new DeepnoteTreeDataProvider(this.logger, this.syncedFolders),
             this.analytics
         );
         this.editProtection = new DeepnoteInputBlockEditProtection(this.logger);

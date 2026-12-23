@@ -1,4 +1,4 @@
-import { TreeItem, TreeItemCollapsibleState, ThemeIcon } from 'vscode';
+import { TreeItem, TreeItemCollapsibleState, ThemeIcon, type Uri } from 'vscode';
 import type { DeepnoteNotebook } from '../../platform/deepnote/deepnoteTypes';
 import { DeepnoteFile, getProjectType, isSingleNotebookProjectType } from '@deepnote/blocks';
 
@@ -33,6 +33,8 @@ export interface ProjectGroupData {
     readonly projectName: string;
     // `filePath` is the native path (for `Uri.file`); `cacheKey` is the opaque `Uri.toString()` cache key.
     readonly files: Array<{ filePath: string; cacheKey: string; project: DeepnoteFile }>;
+    /** The only synced folder whose sync manifest lists this project. */
+    readonly syncRoot?: Uri;
 }
 
 export type DeepnoteTreeItemExtra =
@@ -125,6 +127,9 @@ export function applyVisualFields(item: DeepnoteTreeItem): void {
         const isSingleNotebook = isSingleNotebookProjectType(projectType);
 
         item.contextValue = isSingleNotebook ? 'projectGroup.singleNotebook' : 'projectGroup';
+        if (group.syncRoot) {
+            item.contextValue += '.synced';
+        }
         item.label = group.projectName || 'Untitled Project';
         item.tooltip = isSingleNotebook
             ? DeepnoteProjectTypes.typedGroupTooltip(group.projectName, typeLabel)

@@ -211,6 +211,7 @@ export interface ICommandNameArgumentTypeMapping {
     [DSCommands.SetApiToken]: [Uri | undefined];
     [DSCommands.ClearApiToken]: [];
     [DSCommands.SyncWithDeepnoteCloud]: [SyncWithDeepnoteCloudTarget | undefined];
+    [DSCommands.SyncContainingFolderWithDeepnoteCloud]: [];
     [DSCommands.SyncNewFolderWithDeepnoteCloud]: [];
     [DSCommands.PublishApp]: [Uri | undefined];
     [DSCommands.PreviewApp]: [Uri | undefined];

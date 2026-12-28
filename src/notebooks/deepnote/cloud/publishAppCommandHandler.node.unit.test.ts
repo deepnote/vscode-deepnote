@@ -13,16 +13,19 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as sinon from 'sinon';
 import { anything, capture, instance, mock, verify, when } from 'ts-mockito';
-import { InputBoxOptions, MessageItem, QuickPickItem, Uri, WorkspaceFolder } from 'vscode';
+import { InputBoxOptions, MessageItem, QuickPickItem, TextDocument, TextEditor, Uri, WorkspaceFolder } from 'vscode';
 
 import { Commands } from '../../../platform/common/constants';
 import { IExtensionContext } from '../../../platform/common/types';
 import { createDeferred } from '../../../platform/common/utils/async';
 import * as path from '../../../platform/vscode-path/path';
+import { MockStatusBarItem } from '../../../test/mockClasses';
 import { MockMemento } from '../../../test/mocks/mementos';
 import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../../test/vscode-mock';
 import { DeepnoteCloudOperationLock } from './deepnoteCloudOperationLock';
 import { PublishAppCommandHandler } from './publishAppCommandHandler.node';
+import { PublishAppSettings, PublishAppSettingsStore } from './publishAppSettingsStore';
+import { PublishedAppStatusBar } from './publishedAppStatusBar.node';
 import { IDeepnoteApiTokenService } from './types';
 
 class TestableHandler extends PublishAppCommandHandler {
@@ -66,6 +69,13 @@ const PROJECTS: SyncProject[] = [
     { id: 'p-alpha', name: 'Alpha', projectType: 'data_app' }
 ];
 
+const SALES = Object.freeze({ projectId: 'p-sales', projectName: 'Sales', appUrl: 'https://deepnote.com/app/sales' });
+const SALES_ITEM = {
+    text: '$(rocket) Sales',
+    tooltip: 'Published app: https://deepnote.com/app/sales',
+    command: Commands.ShowPublishedApp
+};
+
 const CHOOSE_PROJECT = 'Choose the data app to publish to';
 const NEW_DATA_APP = 'New Data App…';
 const CONFIRM_SALES = 'Publish app to Sales?';
@@ -100,6 +110,7 @@ suite('PublishAppCommandHandler', () => {
     let tokenService: IDeepnoteApiTokenService;
     let lock: DeepnoteCloudOperationLock;
     let workspaceState: MockMemento;
+    let settingsStore: PublishAppSettingsStore;
     let commandHandlers: Map<string, (...args: unknown[]) => Promise<unknown>>;
     let shown: { severity: Severity; args: unknown[] }[];
     let answers: Map<string, Answer>;
@@ -142,8 +153,28 @@ suite('PublishAppCommandHandler', () => {
         return commandHandlers.get(Commands.UnpublishApp)!(folder === undefined ? undefined : Uri.file(folder));
     }
 
-    function saveSettings(folder: string, settings: { projectId: string; projectName: string }) {
+    function saveSettings(folder: string, settings: PublishAppSettings) {
         return workspaceState.update('deepnote.publishApp.folderSettings', { [Uri.file(folder).toString()]: settings });
+    }
+
+    function startStatusBar(activeFile: string) {
+        const document = mock<TextDocument>();
+        when(document.uri).thenReturn(Uri.file(activeFile));
+        const editor = mock<TextEditor>();
+        when(editor.document).thenReturn(instance(document));
+        when(win().activeTextEditor).thenReturn(instance(editor));
+
+        const item = new MockStatusBarItem();
+        let visible = false;
+        sinon.stub(item, 'show').callsFake(() => (visible = true));
+        sinon.stub(item, 'hide').callsFake(() => (visible = false));
+        when(win().createStatusBarItem(anything(), anything(), anything())).thenReturn(item);
+        new PublishedAppStatusBar([], settingsStore).activate();
+
+        return () => ({
+            saved: workspaceState.get('deepnote.publishApp.folderSettings'),
+            item: visible ? { text: item.text, tooltip: item.tooltip, command: item.command } : undefined
+        });
     }
 
     function syncFirstWith(projects: ProjectSyncOutcome[], success = true): void {
@@ -236,10 +267,9 @@ suite('PublishAppCommandHandler', () => {
 
         lock = new DeepnoteCloudOperationLock();
         workspaceState = new MockMemento();
-        handler = new TestableHandler(instance(tokenService), lock, {
-            subscriptions: [],
-            workspaceState
-        } as unknown as IExtensionContext);
+        const context = { subscriptions: [], workspaceState } as unknown as IExtensionContext;
+        settingsStore = new PublishAppSettingsStore(context);
+        handler = new TestableHandler(instance(tokenService), lock, context, settingsStore);
         handler.listProjectsStub.resolves(PROJECTS);
         handler.runPublishAppStub.resolves(published());
         handler.runUnpublishAppStub.resolves();
@@ -338,15 +368,20 @@ suite('PublishAppCommandHandler', () => {
             assert.isTrue(handler.runPublishAppStub.notCalled);
         });
 
-        test('publishes to the synced project that holds the folder after one confirmation, and saves nothing', async () => {
+        test('publishes to the synced project that holds the folder after one confirmation, and saves and shows its app URL', async () => {
             answers.set(CONFIRM_SALES, 'Publish');
+            handler.runPublishAppStub.resolves(published({ projectId: 'p1', appUrl: SALES.appUrl }));
+            const outcome = startStatusBar(path.join(syncedAppFolder, 'index.html'));
 
             await publish(syncedAppFolder);
 
             assert.deepStrictEqual(shown[0].args, [CONFIRM_SALES, { modal: true }, 'Publish']);
             assert.isTrue(handler.listProjectsStub.notCalled);
             assert.strictEqual(publishCalls()[0].projectId, 'p1');
-            assert.isUndefined(workspaceState.get('deepnote.publishApp.folderSettings'));
+            assert.deepStrictEqual(outcome(), {
+                saved: { [Uri.file(syncedAppFolder).toString()]: { ...SALES, projectId: 'p1' } },
+                item: SALES_ITEM
+            });
         });
 
         test('publishes nothing when the synced-folder confirmation is dismissed', async () => {
@@ -384,9 +419,11 @@ suite('PublishAppCommandHandler', () => {
             assert.strictEqual(publishCalls()[0].projectId, 'p-sales');
         });
 
-        test('republishes with the saved settings after one confirmation', async () => {
-            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+        test('republishes with the saved settings after one confirmation, and replaces the saved and shown app URL', async () => {
+            await saveSettings(appFolder, { ...SALES, appUrl: 'https://deepnote.com/app/old' });
             answers.set(CONFIRM_SALES, 'Publish');
+            handler.runPublishAppStub.resolves(published({ projectId: 'p-sales', appUrl: SALES.appUrl }));
+            const outcome = startStatusBar(path.join(appFolder, 'index.html'));
 
             await publish(appFolder);
 
@@ -394,6 +431,7 @@ suite('PublishAppCommandHandler', () => {
             assert.deepStrictEqual(quickPicks, []);
             assert.isTrue(handler.runPublishAppStub.calledOnce);
             assert.strictEqual(publishCalls()[0].projectId, 'p-sales');
+            assert.deepStrictEqual(outcome(), { saved: { [Uri.file(appFolder).toString()]: SALES }, item: SALES_ITEM });
         });
 
         test('lists the current data app first when changing the saved settings', async () => {
@@ -434,14 +472,15 @@ suite('PublishAppCommandHandler', () => {
             enteredName = '  Revenue review  ';
         });
 
-        test("creates a data app with the trimmed name and saves the project it created, keeping other folders' settings", async () => {
+        test("creates a data app with the trimmed name, and saves and shows the project it created, keeping other folders' settings", async () => {
             const otherFolder = path.join(tmp, 'other');
             await saveSettings(otherFolder, { projectId: 'p-ops', projectName: 'Ops' });
             handler.runPublishAppStub.callsFake(async ({ onEvent }) => {
                 onEvent?.({ kind: 'project-created', projectId: 'p-new', name: 'Revenue review' });
 
-                return published({ projectId: 'p-new', created: true });
+                return published({ projectId: 'p-new', created: true, appUrl: 'https://deepnote.com/app/new' });
             });
+            const outcome = startStatusBar(path.join(appFolder, 'index.html'));
 
             await publish(appFolder);
 
@@ -453,9 +492,20 @@ suite('PublishAppCommandHandler', () => {
                 token: 'tok',
                 force: false
             });
-            assert.deepStrictEqual(workspaceState.get('deepnote.publishApp.folderSettings'), {
-                [Uri.file(otherFolder).toString()]: { projectId: 'p-ops', projectName: 'Ops' },
-                [Uri.file(appFolder).toString()]: { projectId: 'p-new', projectName: 'Revenue review' }
+            assert.deepStrictEqual(outcome(), {
+                saved: {
+                    [Uri.file(otherFolder).toString()]: { projectId: 'p-ops', projectName: 'Ops' },
+                    [Uri.file(appFolder).toString()]: {
+                        projectId: 'p-new',
+                        projectName: 'Revenue review',
+                        appUrl: 'https://deepnote.com/app/new'
+                    }
+                },
+                item: {
+                    text: '$(rocket) Revenue review',
+                    tooltip: 'Published app: https://deepnote.com/app/new',
+                    command: Commands.ShowPublishedApp
+                }
             });
         });
 
@@ -642,6 +692,41 @@ suite('PublishAppCommandHandler', () => {
             });
             assert.deepStrictEqual(messages('Information'), []);
             await logShown.promise;
+        });
+
+        test('keeps the earlier app URL when publishing to the same data app fails, or partly fails after picking it again', async () => {
+            const unchanged = { saved: { [Uri.file(appFolder).toString()]: SALES }, item: SALES_ITEM };
+            await saveSettings(appFolder, SALES);
+            const outcome = startStatusBar(path.join(appFolder, 'index.html'));
+
+            answers.set(CONFIRM_SALES, 'Publish');
+            handler.runPublishAppStub.rejects(new Error('boom'));
+            await publish(appFolder);
+
+            assert.deepStrictEqual(outcome(), unchanged);
+
+            answers.set(CONFIRM_SALES, 'Change Settings…');
+            picks.set(CHOOSE_PROJECT, 'Sales');
+            handler.runPublishAppStub.resolves(published({ errors: [{ path: 'index.html', message: 'boom' }] }));
+            await publish(appFolder);
+
+            assert.deepStrictEqual(outcome(), unchanged);
+            assert.strictEqual(handler.runPublishAppStub.callCount, 2);
+        });
+
+        test('drops the earlier app URL when another data app is picked and publishing to it fails', async () => {
+            await saveSettings(appFolder, SALES);
+            answers.set(CONFIRM_SALES, 'Change Settings…');
+            picks.set(CHOOSE_PROJECT, 'Ops');
+            handler.runPublishAppStub.rejects(new Error('boom'));
+            const outcome = startStatusBar(path.join(appFolder, 'index.html'));
+
+            await publish(appFolder);
+
+            assert.deepStrictEqual(outcome(), {
+                saved: { [Uri.file(appFolder).toString()]: { projectId: 'p-ops', projectName: 'Ops' } },
+                item: undefined
+            });
         });
 
         test('warns after the URL when the synced copy could not be fully updated', async () => {
@@ -886,6 +971,36 @@ suite('PublishAppCommandHandler', () => {
             ]);
         });
 
+        test('hides the app for every folder published to the project, and publishing again still goes to it', async () => {
+            const sameApp = path.join(tmp, 'same-app');
+            const otherApp = path.join(tmp, 'other-app');
+            const ops = { projectId: 'p-ops', projectName: 'Ops', appUrl: 'https://deepnote.com/app/ops' };
+            await workspaceState.update('deepnote.publishApp.folderSettings', {
+                [Uri.file(appFolder).toString()]: SALES,
+                [Uri.file(sameApp).toString()]: SALES,
+                [Uri.file(otherApp).toString()]: ops
+            });
+            answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
+            answers.set(CONFIRM_SALES, 'Publish');
+            const outcome = startStatusBar(path.join(sameApp, 'index.html'));
+
+            await unpublish(appFolder);
+
+            assert.deepStrictEqual(outcome(), {
+                saved: {
+                    [Uri.file(appFolder).toString()]: { projectId: 'p-sales', projectName: 'Sales' },
+                    [Uri.file(sameApp).toString()]: { projectId: 'p-sales', projectName: 'Sales' },
+                    [Uri.file(otherApp).toString()]: ops
+                },
+                item: undefined
+            });
+
+            await publish(appFolder);
+
+            assert.deepStrictEqual(quickPicks, []);
+            assert.strictEqual(publishCalls()[0].projectId, 'p-sales');
+        });
+
         test('does not wait for the success message to be dismissed', async () => {
             await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
             answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
@@ -1001,15 +1116,17 @@ suite('PublishAppCommandHandler', () => {
             assert.isTrue(handler.runUnpublishAppStub.calledOnce);
         });
 
-        test('reports a failure and does not claim the app is unpublished', async () => {
-            await saveSettings(appFolder, { projectId: 'p-sales', projectName: 'Sales' });
+        test('reports a failure, does not claim the app is unpublished and keeps showing it', async () => {
+            await saveSettings(appFolder, SALES);
             answers.set(CONFIRM_UNPUBLISH_SALES, 'Unpublish');
             handler.runUnpublishAppStub.rejects(new Error('boom'));
+            const outcome = startStatusBar(path.join(appFolder, 'index.html'));
 
             await unpublish(appFolder);
 
             assert.deepStrictEqual(messages('Error'), ['Unpublishing the app failed: boom']);
             assert.deepStrictEqual(messages('Information'), []);
+            assert.deepStrictEqual(outcome(), { saved: { [Uri.file(appFolder).toString()]: SALES }, item: SALES_ITEM });
         });
     });
 });

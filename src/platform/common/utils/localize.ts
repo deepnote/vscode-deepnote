@@ -1389,6 +1389,8 @@ export namespace DeepnoteCloud {
     export const open = l10n.t('Open');
     export const copy = l10n.t('Copy');
     export const copiedToClipboard = l10n.t('App URL copied');
+    export const publishedApp = l10n.t('Deepnote Published App');
+    export const publishedAppUrl = (url: string) => l10n.t('Published app: {0}', url);
     export const publishMirrorIncomplete = (syncRoot: string) =>
         l10n.t(
             'The app was published, but the synced copy in {0} could not be fully updated. Sync again to refresh it.',

@@ -23,13 +23,12 @@ import { logger } from '../../../platform/logging';
 import { basename, extUriBiasedIgnorePathCase, relativePath } from '../../../platform/vscode-path/resources';
 import { getApiEndpoint } from '../importClient.node';
 import { showCloudError } from './cloudErrors.node';
+import { PublishAppSettings, PublishAppSettingsStore } from './publishAppSettingsStore';
 import { showPublishedAppUrl } from './publishedAppUrl.node';
 import { IDeepnoteApiTokenService, IDeepnoteCloudOperationLock, SyncWithDeepnoteCloudTarget } from './types';
 
-const SETTINGS_STATE_KEY = 'deepnote.publishApp.folderSettings';
 const MAX_LISTED_PATHS = 10;
 
-type PublishAppSettings = { projectId: string; projectName: string };
 type PublishTarget = PublishAppSettings | { newProjectName: string };
 
 interface ProjectPickItem extends QuickPickItem {
@@ -56,7 +55,8 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
     constructor(
         @inject(IDeepnoteApiTokenService) private readonly apiTokenService: IDeepnoteApiTokenService,
         @inject(IDeepnoteCloudOperationLock) private readonly operationLock: IDeepnoteCloudOperationLock,
-        @inject(IExtensionContext) private readonly extensionContext: IExtensionContext
+        @inject(IExtensionContext) private readonly extensionContext: IExtensionContext,
+        @inject(PublishAppSettingsStore) private readonly settingsStore: PublishAppSettingsStore
     ) {}
 
     public activate(): void {
@@ -152,7 +152,7 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
         }
 
         const settings: PublishAppSettings = { projectId: picked.projectId, projectName: picked.label };
-        await this.saveSettings(folder, settings);
+        await this.settingsStore.save(folder, settings);
 
         return settings;
     }
@@ -173,7 +173,7 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             return choice === DeepnoteCloud.publish ? synced : undefined;
         }
 
-        const saved = this.savedSettings()[folder.toString()];
+        const saved = this.settingsStore.get(folder);
         if (!saved) {
             return this.chooseProject(folder, token, undefined);
         }
@@ -251,6 +251,7 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             return;
         }
 
+        let project = 'projectId' in target ? target : undefined;
         let mirrorIncompleteRoot: string | undefined;
         let savingCreatedProject: Promise<void> | undefined;
         const publishing = async (): Promise<{ result: PublishAppResult } | { error: unknown }> => {
@@ -261,7 +262,10 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
                     (progress) => {
                         const onEvent = this.progressReporter(progress, {
                             onMirrorIncomplete: (root) => (mirrorIncompleteRoot = root),
-                            onProjectCreated: (project) => (savingCreatedProject = this.saveSettings(folder, project))
+                            onProjectCreated: (created) => {
+                                project = created;
+                                savingCreatedProject = this.settingsStore.save(folder, created);
+                            }
                         });
 
                         return this.runPublishApp({
@@ -311,6 +315,9 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
         if (result.errors.length > 0) {
             void this.showPartialFailure(result.errors.length);
         } else if (result.appUrl) {
+            if (project) {
+                await this.settingsStore.save(folder, { ...project, appUrl: result.appUrl });
+            }
             showPublishedAppUrl(DeepnoteCloud.publishSucceeded(result.appUrl), result.appUrl).catch((error) =>
                 logger.warn('Could not open or copy the published app URL', error)
             );
@@ -439,17 +446,6 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
         void window.showWarningMessage(DeepnoteCloud.publishSyncMissedAppFiles(projectName));
     }
 
-    private async saveSettings(folder: Uri, settings: PublishAppSettings): Promise<void> {
-        await this.extensionContext.workspaceState.update(SETTINGS_STATE_KEY, {
-            ...this.savedSettings(),
-            [folder.toString()]: settings
-        });
-    }
-
-    private savedSettings(): Record<string, PublishAppSettings> {
-        return this.extensionContext.workspaceState.get<Record<string, PublishAppSettings>>(SETTINGS_STATE_KEY, {});
-    }
-
     private async showPartialFailure(count: number): Promise<void> {
         const choice = await window.showWarningMessage(
             DeepnoteCloud.publishPartiallyFailed(count),
@@ -473,7 +469,7 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
 
         let app: PublishAppSettings | undefined;
         try {
-            app = (await this.findSyncedProject(folder)) ?? this.savedSettings()[folder.toString()];
+            app = (await this.findSyncedProject(folder)) ?? this.settingsStore.get(folder);
         } catch (error) {
             void showCloudError(DeepnoteCloud.unpublishFailed, error, folder);
 
@@ -519,6 +515,7 @@ export class PublishAppCommandHandler implements IExtensionSyncActivationService
             this.publishOrUnpublishInProgress = false;
         }
 
+        await this.settingsStore.clearAppUrl(app.projectId);
         void window.showInformationMessage(DeepnoteCloud.unpublishSucceeded);
     }
 }

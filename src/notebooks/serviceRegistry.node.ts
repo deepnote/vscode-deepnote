@@ -102,6 +102,8 @@ import { DeepnoteCellCopyHandler } from './deepnote/deepnoteCellCopyHandler';
 import { DeepnoteApiTokenService } from './deepnote/cloud/deepnoteApiTokenService.node';
 import { DeepnoteCloudOperationLock } from './deepnote/cloud/deepnoteCloudOperationLock';
 import { PublishAppCommandHandler } from './deepnote/cloud/publishAppCommandHandler.node';
+import { PublishAppSettingsStore } from './deepnote/cloud/publishAppSettingsStore';
+import { PublishedAppStatusBar } from './deepnote/cloud/publishedAppStatusBar.node';
 import { AppPreviewCommandHandler } from './deepnote/appPreview/appPreviewCommandHandler.node';
 import { AppPreviewRunner } from './deepnote/appPreview/appPreviewRunner.node';
 import { IAppPreviewRunner } from './deepnote/appPreview/types';
@@ -248,6 +250,11 @@ export function registerTypes(serviceManager: IServiceManager, isDevMode: boolea
     serviceManager.addSingleton<IExtensionSyncActivationService>(
         IExtensionSyncActivationService,
         PublishAppCommandHandler
+    );
+    serviceManager.addSingleton<PublishAppSettingsStore>(PublishAppSettingsStore, PublishAppSettingsStore);
+    serviceManager.addSingleton<IExtensionSyncActivationService>(
+        IExtensionSyncActivationService,
+        PublishedAppStatusBar
     );
     serviceManager.addSingleton<IExtensionSyncActivationService>(
         IExtensionSyncActivationService,

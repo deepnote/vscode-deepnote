@@ -165,6 +165,12 @@
                 "enablement": "isWorkspaceTrusted && !deepnote.webExtension"
             },
             {
+                "command": "deepnote.unpublishApp",
+                "title": "%deepnote.commands.unpublishApp.title%",
+                "category": "Deepnote",
+                "enablement": "isWorkspaceTrusted && !deepnote.webExtension"
+            },
+            {
                 "command": "deepnote.previewApp",
                 "title": "%deepnote.commands.previewApp.title%",
                 "category": "Deepnote",
@@ -1291,6 +1297,11 @@
                 {
                     "when": "explorerResourceIsFolder && isWorkspaceTrusted && !deepnote.webExtension",
                     "command": "deepnote.publishApp",
+                    "group": "Deepnote"
+                },
+                {
+                    "when": "explorerResourceIsFolder && isWorkspaceTrusted && !deepnote.webExtension",
+                    "command": "deepnote.unpublishApp",
                     "group": "Deepnote"
                 },
                 {

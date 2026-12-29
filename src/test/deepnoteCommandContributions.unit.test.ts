@@ -98,7 +98,16 @@ suite('Deepnote command contributions (package.json)', () => {
             'deepnote.addNotebookToProject',
             'deepnote.renameProject'
         ]);
+        expect(commandsOfferedFor('projectGroup.synced')).to.have.members([
+            'deepnote.addNotebookToProject',
+            'deepnote.renameProject',
+            'deepnote.syncContainingFolderWithDeepnoteCloud'
+        ]);
         expect(commandsOfferedFor('projectGroup.singleNotebook')).to.have.members(['deepnote.renameProject']);
+        expect(commandsOfferedFor('projectGroup.singleNotebook.synced')).to.have.members([
+            'deepnote.renameProject',
+            'deepnote.syncContainingFolderWithDeepnoteCloud'
+        ]);
         expect(commandsOfferedFor('notebookFile')).to.have.members([
             'deepnote.renameNotebook',
             'deepnote.duplicateNotebook',

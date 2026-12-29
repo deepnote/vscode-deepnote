@@ -1320,6 +1320,9 @@ export namespace DeepnoteCloud {
     export const cloudOperationInProgress = l10n.t('A sync or app publish with Deepnote Cloud is already in progress.');
     export const chooseSyncFolder = l10n.t('Choose the folder to sync with Deepnote Cloud');
     export const noSyncedFolder = l10n.t('No folder in this workspace is synced with Deepnote Cloud yet.');
+    export const notInSyncedFolder = l10n.t(
+        'This project or notebook is not in a folder synced with Deepnote Cloud, so nothing was synced.'
+    );
     export const syncNewFolder = l10n.t('Sync a New Folder…');
     export const chooseSyncFolderTitle = l10n.t('Choose a folder for your Deepnote workspace');
     export const chooseSyncFolderOpenLabel = l10n.t('Sync Here');

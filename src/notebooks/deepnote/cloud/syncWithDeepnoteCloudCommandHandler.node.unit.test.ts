@@ -20,6 +20,7 @@ import {
     QuickPickItem,
     RelativePattern,
     TextDocument,
+    TreeItemCollapsibleState,
     Uri,
     WorkspaceFolder
 } from 'vscode';
@@ -31,6 +32,7 @@ import { DeepnoteCloud } from '../../../platform/common/utils/localize';
 import { logger } from '../../../platform/logging';
 import * as path from '../../../platform/vscode-path/path';
 import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../../test/vscode-mock';
+import { DeepnoteTreeItem, DeepnoteTreeItemType } from '../deepnoteTreeItem';
 import { DeepnoteCloudOperationLock } from './deepnoteCloudOperationLock';
 import { SyncWithDeepnoteCloudCommandHandler } from './syncWithDeepnoteCloudCommandHandler.node';
 import { IDeepnoteApiTokenService } from './types';
@@ -139,6 +141,13 @@ suite('SyncWithDeepnoteCloudCommandHandler', () => {
 
     function sync(...args: unknown[]): Promise<unknown> {
         return commandHandlers.get(Commands.SyncWithDeepnoteCloud)!(...args);
+    }
+
+    function syncContainingFolder(...args: unknown[]): Promise<unknown> {
+        const commandHandler = commandHandlers.get(Commands.SyncContainingFolderWithDeepnoteCloud);
+        assert.isDefined(commandHandler);
+
+        return commandHandler(...args);
     }
 
     function syncNewFolder(): Promise<unknown> {
@@ -442,6 +451,100 @@ suite('SyncWithDeepnoteCloudCommandHandler', () => {
             ]);
             verifyNoTokenRequested();
             assert.isUndefined(resolved);
+        });
+    });
+
+    suite('syncing from a project group or the notebook toolbar', () => {
+        function projectGroup(syncRoot: Uri | undefined): DeepnoteTreeItem {
+            return new DeepnoteTreeItem(
+                { filePath: '', projectId: 'p1' },
+                {
+                    type: DeepnoteTreeItemType.ProjectGroup,
+                    data: { projectId: 'p1', projectName: 'P', files: [], syncRoot }
+                },
+                TreeItemCollapsibleState.Expanded
+            );
+        }
+
+        function notebookToolbar(file: string) {
+            return {
+                ui: true,
+                notebookEditor: { notebookUri: Uri.file(path.join(ws, file)).with({ query: 'notebook=n1' }) },
+                source: 'notebookToolbar'
+            };
+        }
+
+        setup(async () => {
+            await addManifest('a');
+            await addManifest('b');
+        });
+
+        test('syncs the synced folder of a project group without asking', async () => {
+            const group = projectGroup(Uri.file(path.join(ws, 'b')));
+
+            await syncContainingFolder(group);
+
+            verify(win().showQuickPick(anything(), anything())).never();
+            assert.strictEqual(syncOptions().rootDir, path.join(ws, 'b'));
+            assert.isFalse(syncOptions().allFiles);
+        });
+
+        test('syncs the synced folder holding the notebook of the toolbar without asking', async () => {
+            await syncContainingFolder(notebookToolbar(path.join('b', 'Team', 'P', 'notebook.deepnote')));
+
+            verify(win().showQuickPick(anything(), anything())).never();
+            assert.strictEqual(syncOptions().rootDir, path.join(ws, 'b'));
+            assert.isFalse(syncOptions().allFiles);
+        });
+
+        test('syncs no other folder from the toolbar of a notebook whose folder is no longer synced', async () => {
+            await fs.promises.rm(path.join(ws, 'a', '.deepnote-sync.json'));
+            manifests = manifests.filter(({ file }) => !isInside(file, path.join(ws, 'a')));
+
+            await syncContainingFolder(notebookToolbar(path.join('a', 'notebook.deepnote')));
+
+            assert.deepStrictEqual(messages('Information'), [DeepnoteCloud.notInSyncedFolder]);
+            verifyNoTokenRequested();
+        });
+
+        test('syncs nothing from a project group whose synced folder is gone', async () => {
+            await fs.promises.rm(path.join(ws, 'b'), { recursive: true });
+
+            await syncContainingFolder(projectGroup(Uri.file(path.join(ws, 'b'))));
+
+            assert.deepStrictEqual(messages('Information'), [DeepnoteCloud.notInSyncedFolder]);
+            verifyNoTokenRequested();
+        });
+
+        test('refuses to sync from the toolbar while another operation holds the lock', async () => {
+            void lock.tryRunExclusive(() => new Promise<never>(() => undefined));
+
+            await syncContainingFolder(notebookToolbar(path.join('b', 'notebook.deepnote')));
+
+            assert.deepStrictEqual(messages('Information'), [
+                'A sync or app publish with Deepnote Cloud is already in progress.'
+            ]);
+            assert.isTrue(handler.runSyncWorkspaceStub.notCalled);
+        });
+
+        test('reports a failed lookup of the folder above the toolbar notebook and syncs nothing', async () => {
+            await addSymlinkManifest('c');
+
+            await syncContainingFolder(notebookToolbar(path.join('c', 'notebook.deepnote')));
+
+            const errors = messages('Error');
+            assert.lengthOf(errors, 1);
+            assert.match(String(errors[0]), /^Sync with Deepnote Cloud failed: /);
+            verifyNoTokenRequested();
+        });
+
+        test('asks which synced folder to sync when the explorer title bar passes the focused project group', async () => {
+            pick('a');
+
+            await sync(projectGroup(Uri.file(path.join(ws, 'b'))));
+
+            assert.deepStrictEqual(pickedLabels(), ['a', 'b']);
+            assert.strictEqual(syncOptions().rootDir, path.join(ws, 'a'));
         });
     });
 

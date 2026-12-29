@@ -152,6 +152,13 @@
                 "enablement": "isWorkspaceTrusted && !deepnote.webExtension"
             },
             {
+                "command": "deepnote.syncContainingFolderWithDeepnoteCloud",
+                "title": "%deepnote.commands.syncWithDeepnoteCloud.title%",
+                "category": "Deepnote",
+                "icon": "$(sync)",
+                "enablement": "isWorkspaceTrusted && !deepnote.webExtension"
+            },
+            {
                 "command": "deepnote.syncNewFolderWithDeepnoteCloud",
                 "title": "%deepnote.commands.syncNewFolderWithDeepnoteCloud.title%",
                 "category": "Deepnote",
@@ -1094,6 +1101,11 @@
                     "when": "notebookType == 'deepnote'"
                 },
                 {
+                    "command": "deepnote.syncContainingFolderWithDeepnoteCloud",
+                    "group": "navigation@0",
+                    "when": "notebookType == 'deepnote' && resource in deepnote.notebooksInSyncedFolders && isWorkspaceTrusted && !deepnote.webExtension"
+                },
+                {
                     "command": "deepnote.manageIntegrations",
                     "group": "navigation@1",
                     "when": "notebookType == 'deepnote' && isWorkspaceTrusted"
@@ -1310,6 +1322,10 @@
                 },
                 {
                     "command": "deepnote.addNotebookToProject",
+                    "when": "false"
+                },
+                {
+                    "command": "deepnote.syncContainingFolderWithDeepnoteCloud",
                     "when": "false"
                 },
                 {
@@ -1725,13 +1741,18 @@
                 },
                 {
                     "command": "deepnote.addNotebookToProject",
-                    "when": "view == deepnoteExplorer && viewItem == projectGroup",
+                    "when": "view == deepnoteExplorer && (viewItem == projectGroup || viewItem == projectGroup.synced)",
                     "group": "1_add@1"
                 },
                 {
                     "command": "deepnote.renameProject",
-                    "when": "view == deepnoteExplorer && (viewItem == projectGroup || viewItem == projectGroup.singleNotebook)",
+                    "when": "view == deepnoteExplorer && (viewItem == projectGroup || viewItem == projectGroup.synced || viewItem == projectGroup.singleNotebook || viewItem == projectGroup.singleNotebook.synced)",
                     "group": "2_manage@1"
+                },
+                {
+                    "command": "deepnote.syncContainingFolderWithDeepnoteCloud",
+                    "when": "view == deepnoteExplorer && (viewItem == projectGroup.synced || viewItem == projectGroup.singleNotebook.synced) && isWorkspaceTrusted && !deepnote.webExtension",
+                    "group": "3_cloud@1"
                 },
                 {
                     "command": "deepnote.renameNotebook",

@@ -31,8 +31,10 @@ import { IExtensionContext } from '../../../platform/common/types';
 import { DeepnoteCloud } from '../../../platform/common/utils/localize';
 import { logger } from '../../../platform/logging';
 import { dirname, extUriBiasedIgnorePathCase, isEqual } from '../../../platform/vscode-path/resources';
+import { DeepnoteTreeItem, DeepnoteTreeItemType } from '../deepnoteTreeItem';
 import { getApiEndpoint } from '../importClient.node';
 import { showCloudError } from './cloudErrors.node';
+import { findSyncRootOfFile } from './deepnoteSyncedFolders.node';
 import { IDeepnoteApiTokenService, IDeepnoteCloudOperationLock, SyncWithDeepnoteCloudTarget } from './types';
 
 interface RootPickItem extends QuickPickItem {
@@ -52,6 +54,12 @@ async function offerToSyncNewFolder(): Promise<void> {
 
 function reportSyncFailure(error: unknown) {
     void showCloudError(DeepnoteCloud.syncFailed, error);
+}
+
+function reportNotInSyncedFolder(): undefined {
+    void window.showInformationMessage(DeepnoteCloud.notInSyncedFolder);
+
+    return undefined;
 }
 
 function unsavedDeepnoteDocuments(): (NotebookDocument | TextDocument)[] {
@@ -75,6 +83,26 @@ function asSyncTarget(arg: unknown): SyncWithDeepnoteCloudTarget | undefined {
         typeof arg.allFiles === 'boolean'
     ) {
         return { root: arg.root, allFiles: arg.allFiles };
+    }
+}
+
+async function findMenuSyncRoot(arg: unknown): Promise<Uri | undefined> {
+    if (arg instanceof DeepnoteTreeItem && arg.extra.type === DeepnoteTreeItemType.ProjectGroup) {
+        const { syncRoot } = arg.extra.data;
+
+        // VS Code may send no event for the manifest when its whole folder goes away, so the explorer can be outdated.
+        return syncRoot && (await hasSyncManifest(getFilePath(syncRoot))) ? syncRoot : undefined;
+    }
+
+    // `notebook/toolbar` passes `{ notebookEditor: { notebookUri } }`.
+    if (
+        arg instanceof Object &&
+        'notebookEditor' in arg &&
+        arg.notebookEditor instanceof Object &&
+        'notebookUri' in arg.notebookEditor &&
+        arg.notebookEditor.notebookUri instanceof Uri
+    ) {
+        return findSyncRootOfFile(arg.notebookEditor.notebookUri);
     }
 }
 
@@ -122,6 +150,11 @@ export class SyncWithDeepnoteCloudCommandHandler implements IExtensionSyncActiva
     public activate(): void {
         this.extensionContext.subscriptions.push(
             commands.registerCommand(Commands.SyncWithDeepnoteCloud, this.syncWithDeepnoteCloud, this),
+            commands.registerCommand(
+                Commands.SyncContainingFolderWithDeepnoteCloud,
+                this.syncContainingFolderWithDeepnoteCloud,
+                this
+            ),
             commands.registerCommand(Commands.SyncNewFolderWithDeepnoteCloud, this.syncNewFolderWithDeepnoteCloud, this)
         );
     }
@@ -328,6 +361,16 @@ export class SyncWithDeepnoteCloudCommandHandler implements IExtensionSyncActiva
         if (choice === DeepnoteCloud.showLog) {
             await commands.executeCommand(Commands.ViewJupyterOutput);
         }
+    }
+
+    private async syncContainingFolderWithDeepnoteCloud(arg?: unknown): Promise<WorkspaceSyncResult | undefined> {
+        return this.runOneSyncAtATime(async () => {
+            const root = await findMenuSyncRoot(arg)
+                .then((menuRoot) => menuRoot ?? reportNotInSyncedFolder())
+                .catch(reportSyncFailure);
+
+            return root != null ? this.syncFolder(root, false) : undefined;
+        });
     }
 
     private async syncFolder(root: Uri, allFiles: boolean): Promise<WorkspaceSyncResult | undefined> {

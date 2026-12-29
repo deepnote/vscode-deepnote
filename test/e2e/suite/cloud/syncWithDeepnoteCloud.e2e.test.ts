@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { EditorView, InputBox, VSBrowser, Workbench } from 'vscode-extension-tester';
+import { EditorView, InputBox, VSBrowser, Workbench, type ViewItem } from 'vscode-extension-tester';
 
 import {
     API_TOKEN,
@@ -11,19 +11,28 @@ import {
     SUITE_TIMEOUT,
     WORKBENCH_TIMEOUT,
     clickDialogOkButton,
+    clickSyncWithDeepnoteCloud,
     closeModalDialogs,
     confirmModalDialog,
     copyFixtureIntoDir,
     dismissAllNotifications,
     emptyDir,
+    findDeepnoteGroup,
+    getDeepnoteExplorerSection,
     openFolderViaDialog,
     openWorkspaceFile,
+    readDeepnoteContextMenu,
+    selectDeepnoteContextMenu,
     setApiToken,
-    waitForNotification
+    waitForNotification,
+    waitForNotificationToClear,
+    waitForSyncWithDeepnoteCloudButton
 } from '../../helpers';
 
 const SYNC = 'Deepnote: Sync with Deepnote Cloud';
 const SYNC_NEW_FOLDER = 'Deepnote: Sync a New Folder with Deepnote Cloud…';
+const SYNC_MENU_ITEM = 'Sync with Deepnote Cloud';
+const RENAME_PROJECT_MENU_ITEM = 'Rename Project';
 
 const ANALYTICS = { id: '8b3e1f6a-2c4d-4e5f-9a7b-1c3d5e7f9a2b', name: 'Analytics' };
 const REVENUE = 'cloud-sync-analytics-revenue.deepnote';
@@ -36,6 +45,7 @@ const MAIN_NOTEBOOK = 'cloud-sync.deepnote';
 const MAIN_TEXT = 'synced from Deepnote';
 
 const UNTRACKED = 'hello-world.deepnote';
+const UNTRACKED_PROJECT_NAME = 'E2E Hello World';
 const NOTES_FILE = 'beta-notes.txt';
 const LOCAL_EDIT = 'edited locally';
 const CLOUD_EDIT = 'edited in Deepnote';
@@ -45,13 +55,26 @@ const WORKING_FILE_CONTENT = 'month,revenue\n2025-01,100\n';
 const BOTH_SIDES_CHANGED = `"${ANALYTICS.name}" changed both locally and in Deepnote`;
 const SYNC_OUTCOME = /^(Sync finished|Sync with Deepnote Cloud failed)/;
 const LEFTOVER_SYNC_TIMEOUT = 30_000;
+const DISMISSED_SUMMARY_TIMEOUT = 2_000;
 
 // Asserts that the sync asks nothing: an unanswered prompt, such as the folder pick, keeps the summary from appearing.
 const NO_PROMPTS = async (): Promise<void> => undefined;
 
-async function sync(command: string, answerPrompts: () => Promise<void>): Promise<string> {
-    await dismissAllNotifications();
-    await new Workbench().executeCommand(command);
+async function syncVia(start: () => Promise<void>, answerPrompts: () => Promise<void>): Promise<string> {
+    // Dismissing a toast can miss, and a summary left from an earlier sync would be read as this sync's.
+    await VSBrowser.instance.driver.wait(
+        async () => {
+            await dismissAllNotifications();
+
+            return waitForNotificationToClear(SYNC_OUTCOME, DISMISSED_SUMMARY_TIMEOUT).then(
+                () => true,
+                () => false
+            );
+        },
+        WORKBENCH_TIMEOUT,
+        'the summary of an earlier sync stayed on screen'
+    );
+    await start();
     await answerPrompts();
 
     const outcome = await waitForNotification(SYNC_OUTCOME, WORKBENCH_TIMEOUT, true);
@@ -61,6 +84,38 @@ async function sync(command: string, answerPrompts: () => Promise<void>): Promis
     }
 
     return message;
+}
+
+function sync(command: string, answerPrompts: () => Promise<void>): Promise<string> {
+    return syncVia(() => new Workbench().executeCommand(command), answerPrompts);
+}
+
+async function findProjectGroup(label: string): Promise<ViewItem> {
+    const section = await getDeepnoteExplorerSection();
+    const group = await VSBrowser.instance.driver.wait(
+        () => findDeepnoteGroup(section, label),
+        WORKBENCH_TIMEOUT,
+        `the Deepnote explorer did not show the project "${label}"`
+    );
+    if (!group) {
+        throw new Error(`the Deepnote explorer did not show the project "${label}"`);
+    }
+
+    return group;
+}
+
+async function readMenuOnceSynced(label: string): Promise<string[]> {
+    const labels = await VSBrowser.instance.driver.wait(
+        async () => {
+            const menu = await readDeepnoteContextMenu(await findProjectGroup(label));
+
+            return menu.includes(SYNC_MENU_ITEM) ? menu : undefined;
+        },
+        WORKBENCH_TIMEOUT,
+        `the menu of the project "${label}" did not offer "${SYNC_MENU_ITEM}"`
+    );
+
+    return labels ?? [];
 }
 
 async function clearApiToken(): Promise<void> {
@@ -198,7 +253,8 @@ describe('Deepnote Cloud — syncing folders with the mock Deepnote Cloud', func
         fs.mkdirSync(path.join(workspaceDir, '.vscode'));
         fs.writeFileSync(
             path.join(workspaceDir, '.vscode', 'settings.json'),
-            JSON.stringify({ 'deepnote.apiUrl': cloud.url })
+            // Without labels, the notebook toolbar's Deepnote buttons fit instead of moving to its overflow menu.
+            JSON.stringify({ 'deepnote.apiUrl': cloud.url, 'notebook.globalToolbarShowLabel': 'never' })
         );
 
         await VSBrowser.instance.waitForWorkbench(WORKBENCH_TIMEOUT);
@@ -337,6 +393,51 @@ describe('Deepnote Cloud — syncing folders with the mock Deepnote Cloud', func
         expect(labels).to.deep.equal(['beta', 'alpha']);
         expect(summary).to.equal('Sync finished: 0 pulled, 1 pushed, 0 unchanged, 0 skipped, 0 failed.');
         expect(fs.readFileSync(path.join(mainCloudDir, MAIN_NOTEBOOK), 'utf8')).to.contain(LOCAL_EDIT);
+    });
+
+    it('syncs the synced folder of a project from its menu in the Deepnote explorer, without asking which folder', async function () {
+        addCloudProject(ANALYTICS, [REVENUE, COSTS]);
+        const alpha = addLocalFolder('alpha');
+        await syncNewFolder(alpha);
+        const mainCloudDir = addCloudProject(MAIN, [MAIN_NOTEBOOK]);
+        const beta = addLocalFolder('beta');
+        await syncNewFolder(beta);
+        copyFixtureIntoDir(workspaceDir, UNTRACKED);
+        replaceInFile(path.join(beta, MAIN.name, MAIN_NOTEBOOK), MAIN_TEXT, LOCAL_EDIT);
+
+        const syncedMenu = await readMenuOnceSynced(MAIN.name);
+        const unsyncedMenu = await readDeepnoteContextMenu(await findProjectGroup(UNTRACKED_PROJECT_NAME));
+        const summary = await syncVia(
+            async () => selectDeepnoteContextMenu(await findProjectGroup(MAIN.name), SYNC_MENU_ITEM),
+            NO_PROMPTS
+        );
+
+        expect(syncedMenu).to.include(RENAME_PROJECT_MENU_ITEM);
+        expect(unsyncedMenu).to.include(RENAME_PROJECT_MENU_ITEM).and.not.include(SYNC_MENU_ITEM);
+        expect(summary).to.equal('Sync finished: 0 pulled, 1 pushed, 1 unchanged, 0 skipped, 0 failed.');
+        expect(fs.readFileSync(path.join(mainCloudDir, MAIN_NOTEBOOK), 'utf8')).to.contain(LOCAL_EDIT);
+    });
+
+    it('shows Sync in the toolbar of a notebook while its folder is synced, and syncs that folder without asking', async function () {
+        addCloudProject(MAIN, [MAIN_NOTEBOOK]);
+        const alpha = addLocalFolder('alpha');
+        await syncNewFolder(alpha);
+        const beta = addLocalFolder('beta');
+        copyFixtureIntoDir(beta, UNTRACKED);
+        await openWorkspaceFile(UNTRACKED);
+        await waitForSyncWithDeepnoteCloudButton(false);
+
+        await syncNewFolder(beta);
+        await waitForSyncWithDeepnoteCloudButton(true);
+        replaceInFile(path.join(beta, MAIN.name, MAIN_NOTEBOOK), MAIN_TEXT, LOCAL_EDIT);
+        const summary = await syncVia(() => clickSyncWithDeepnoteCloud(UNTRACKED), NO_PROMPTS);
+        fs.rmSync(path.join(beta, '.deepnote-sync.json'));
+
+        await waitForSyncWithDeepnoteCloudButton(false);
+        expect(summary).to.equal(
+            'Sync finished: 0 pulled, 1 pushed, 0 unchanged, 0 skipped, 0 failed. ' +
+                '1 local .deepnote file(s) are not linked to a Deepnote project and were not uploaded.'
+        );
     });
 
     it('keeps and reports local notebooks outside every project and projects deleted in Deepnote', async function () {

@@ -1006,6 +1006,9 @@ export namespace Integrations {
     export const federatedAuthOAuthClientMisconfigured = l10n.t(
         'The OAuth client is misconfigured. Verify the client ID and client secret in the integration settings.'
     );
+    export const federatedAuthWorkspaceNotTrusted = l10n.t(
+        'Signing in with Google needs a trusted workspace. Trust this workspace, then try again.'
+    );
 
     // Snowflake form strings
     export const snowflakeNameLabel = l10n.t('Name (optional)');

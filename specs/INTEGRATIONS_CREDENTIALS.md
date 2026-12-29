@@ -855,6 +855,7 @@ The system was refactored to use the `@deepnote/database-integrations` package a
 3. **Scoped Access**: Storage is scoped to the VSCode extension
 4. **Environment Isolation**: Each project gets credentials for all configured integrations
 5. **No Logging**: Credential values are never logged; only non-sensitive metadata (key names, counts) is logged
+6. **Trusted Workspace**: Signing in to a BigQuery integration with Google needs a trusted workspace, like the Deepnote Cloud commands
 
 ## Adding New Integration Types
 

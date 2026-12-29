@@ -130,7 +130,8 @@
                 "command": "deepnote.openInDeepnote",
                 "title": "Open in Deepnote",
                 "category": "Deepnote",
-                "icon": "$(globe)"
+                "icon": "$(globe)",
+                "enablement": "isWorkspaceTrusted"
             },
             {
                 "command": "deepnote.setApiToken",

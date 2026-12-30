@@ -2,11 +2,12 @@
 // Licensed under the MIT License.
 
 import { injectable, inject } from 'inversify';
-import { commands, window, Uri, env, l10n } from 'vscode';
+import { commands, window, workspace, Uri, env, l10n } from 'vscode';
 import { IExtensionSyncActivationService } from '../../platform/activation/types';
 import { ITelemetryService } from '../../platform/analytics/types';
 import { IExtensionContext } from '../../platform/common/types';
 import { Commands } from '../../platform/common/constants';
+import { DeepnoteCloud } from '../../platform/common/utils/localize';
 import { logger } from '../../platform/logging';
 import * as fs from 'fs';
 import * as path from '../../platform/vscode-path/path';
@@ -35,6 +36,12 @@ export class OpenInDeepnoteHandler implements IExtensionSyncActivationService {
 
     private async handleOpenInDeepnote(): Promise<boolean> {
         try {
+            if (!workspace.isTrusted) {
+                void window.showErrorMessage(DeepnoteCloud.workspaceNotTrusted);
+
+                return false;
+            }
+
             let fileUri: Uri | undefined;
             let isNotebook = false;
 

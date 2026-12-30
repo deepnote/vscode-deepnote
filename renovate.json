@@ -41,6 +41,7 @@
         "react-wrap-balancer"
     ],
     "labels": ["renovate"],
+    "mode": "full",
     "packageRules": [
         {
             "description": "Group GitHub Actions",

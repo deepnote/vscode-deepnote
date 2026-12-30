@@ -3063,7 +3063,7 @@
         "flatted": "3.4.4",
         "vega-embed": "^7.1.0",
         "@mermaid-js/layout-elk": "npm:empty-pkg@1.0.0",
-        "tar": "8.0.2",
+        "tar": "8.2.3",
         "sqlite3": {
             "node-gyp": "npm:empty-pkg@1.0.0"
         },

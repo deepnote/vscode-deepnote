@@ -6,6 +6,7 @@ import type { DatabaseIntegrationConfig } from '@deepnote/database-integrations'
 
 import { Commands } from '../../../../platform/common/constants';
 import { IExtensionContext, IDisposable } from '../../../../platform/common/types';
+import { Integrations } from '../../../../platform/common/utils/localize';
 import { FederatedAuthCommandHandlerNode, buildExtensionStartUrl } from './federatedAuthCommandHandler.node';
 import { IFederatedAuthTokenStorage } from '../types';
 import { ISqlIntegrationEnvVarsProvider } from '../../../../platform/notebooks/deepnote/types';
@@ -143,6 +144,18 @@ suite('FederatedAuthCommandHandlerNode', () => {
         verify(sqlIntegrationEnvVars.getMergedIntegrationConfigs(anything())).never();
         assert.strictEqual(runOAuthFlowStub.callCount, 0);
         verify(tokenStorage.save(anything())).never();
+    });
+
+    test('asks for a trusted workspace instead of signing in when the workspace is not trusted', async () => {
+        when(mockedVSCodeNamespaces.workspace.isTrusted).thenReturn(false);
+        setMergedIntegrationConfigs(NOTEBOOK_URI, buildGoogleOauthIntegration());
+
+        const outcome = await handler.authenticate(FED_AUTH_FIXTURE.INTEGRATION_ID, NOTEBOOK_URI);
+
+        assert.strictEqual(outcome, 'failed');
+        verify(mockedVSCodeNamespaces.window.showErrorMessage(Integrations.federatedAuthWorkspaceNotTrusted)).once();
+        verify(sqlIntegrationEnvVars.getMergedIntegrationConfigs(anything())).never();
+        assert.strictEqual(runOAuthFlowStub.callCount, 0);
     });
 
     test('runOAuthFlow is called with clientId, clientSecret, state, codeVerifier, and the deepnote-callback redirectUri', async () => {

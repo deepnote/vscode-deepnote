@@ -69,6 +69,11 @@ export class FederatedAuthCommandHandlerNode implements IExtensionSyncActivation
             return 'failed';
         }
 
+        if (!workspace.isTrusted) {
+            void window.showErrorMessage(Integrations.federatedAuthWorkspaceNotTrusted);
+            return 'failed';
+        }
+
         const integration = (await this.sqlIntegrationEnvVars.getMergedIntegrationConfigs(resource)).find(
             (config) => config.id === integrationId
         );

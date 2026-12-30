@@ -1,6 +1,6 @@
 import { assert } from 'chai';
 import * as sinon from 'sinon';
-import { deepEqual, instance, mock, verify, when, anything } from 'ts-mockito';
+import { capture, deepEqual, instance, mock, verify, when, anything } from 'ts-mockito';
 import { Uri, TextDocument, TextEditor, NotebookDocument, NotebookEditor } from 'vscode';
 import * as fs from 'fs';
 import esmock from 'esmock';
@@ -8,6 +8,7 @@ import esmock from 'esmock';
 import type { OpenInDeepnoteHandler } from './openInDeepnoteHandler.node';
 import { ITelemetryService } from '../../platform/analytics/types';
 import { IExtensionContext } from '../../platform/common/types';
+import { DeepnoteCloud } from '../../platform/common/utils/localize';
 import { mockedVSCodeNamespaces, resetVSCodeMocks } from '../../test/vscode-mock';
 import { MAX_FILE_SIZE } from './importClient.node';
 
@@ -207,6 +208,23 @@ suite('OpenInDeepnoteHandler', () => {
             assert.isTrue(withProgressCalled, 'Should show progress');
             assert.isTrue(initImportStub.calledOnce, 'Should initialize import');
             assert.isTrue(uploadFileStub.calledOnce, 'Should upload file');
+        });
+
+        test('asks for a trusted workspace instead of uploading when the workspace is not trusted', async () => {
+            const notebookEditor = createMockNotebookEditor(testFileUri, 'deepnote');
+            when(mockedVSCodeNamespaces.workspace.isTrusted).thenReturn(false);
+            when(mockedVSCodeNamespaces.window.activeNotebookEditor).thenReturn(notebookEditor);
+            when(mockedVSCodeNamespaces.window.withProgress(anything(), anything())).thenCall((_options, callback) =>
+                callback({ report: () => undefined })
+            );
+            stubFsForDeepnote(testFileBuffer);
+            handler.activate();
+            const [, openInDeepnote] = capture(mockedVSCodeNamespaces.commands.registerCommand).last();
+
+            await openInDeepnote();
+
+            assert.strictEqual(initImportStub.callCount, 0);
+            verify(mockedVSCodeNamespaces.window.showErrorMessage(DeepnoteCloud.workspaceNotTrusted)).once();
         });
 
         test('should fall back to text editor when notebook is not Deepnote type', async () => {

@@ -1,5 +1,5 @@
 {
-    "capabilities.untrustedWorkspace.description": "Execution of cells in Interactive Window and Notebooks is not supported in untrusted workspaces.",
+    "capabilities.untrustedWorkspace.description": "Execution of cells in Interactive Window and Notebooks is not supported in untrusted workspaces. Signing in to integrations with Google and the \"Open in Deepnote\" command are not supported either.",
     "contributes.walkthroughs.jupyterWelcome.title": "Get Started with Jupyter Notebooks",
     "contributes.walkthroughs.jupyterWelcome.description": "Your first steps to set up a Jupyter project with all the powerful tools and features that the Jupyter Extension has to offer!",
     "contributes.walkthroughs.jupyterWelcome.steps.ipynb.newUntitledIpynb.title": "Create or open a Jupyter Notebook",

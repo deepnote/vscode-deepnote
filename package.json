@@ -3057,7 +3057,7 @@
             "url-parse": "$url-parse"
         },
         "@jupyterlab/services": {
-            "ws": "7.5.14"
+            "ws": "7.5.16"
         },
         "d3-color": "3.1.0",
         "flatted": "3.4.4",

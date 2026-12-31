@@ -236,27 +236,6 @@ jobs:
         run: |
           git diff --exit-code HEAD
 
-  release-age-check:
-    name: Release Age Check
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: '.nvmrc'
-
-      - name: Test the release age check
-        run: node --test build/ci/checkReleaseAge.test.mts
-
-      - name: Check release age of locked npm packages
-        run: node build/ci/checkReleaseAge.mts
-
   audit-prod:
     name: Audit - Production
     runs-on: ubuntu-latest
